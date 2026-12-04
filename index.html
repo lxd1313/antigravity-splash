@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Antigravity Welcome Splash</title>
+  <meta name="description" content="macOS hello-inspired splash launcher & HTML5 Canvas welcome animation for Antigravity on Windows, macOS, and Linux." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Antigravity Welcome Splash" />
+  <meta property="og:description" content="Sleek macOS hello-inspired splash animation & native launcher for Antigravity (Windows, macOS & Linux)." />
+  <meta property="og:image" content="https://lxd1313.github.io/antigravity-splash/docs/showcase.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" href="antigravity.ico" />
   <style>
     :root {
       color-scheme: dark;
@@ -85,7 +92,8 @@
     }
 
     .hud button,
-    .hud input {
+    .hud input,
+    .hud a.hud-link {
       font: inherit;
       font-size: 13px;
       color: var(--hud-text);
@@ -98,18 +106,27 @@
       transition: background-color 0.2s ease, border-color 0.2s ease;
     }
 
-    .hud button {
+    .hud button,
+    .hud a.hud-link {
       cursor: pointer;
       white-space: nowrap;
     }
 
-    .hud button:hover {
+    .hud a.hud-link {
+      display: inline-flex;
+      align-items: center;
+      text-decoration: none;
+    }
+
+    .hud button:hover,
+    .hud a.hud-link:hover {
       background: rgba(255, 255, 255, 0.14);
       border-color: rgba(255, 255, 255, 0.28);
     }
 
     .hud button:focus-visible,
-    .hud input:focus-visible {
+    .hud input:focus-visible,
+    .hud a.hud-link:focus-visible {
       outline: 2px solid #749bff;
       outline-offset: 2px;
     }
@@ -155,6 +172,7 @@
     <button id="btn-speed" type="button" title="切换播放倍速">倍速：1.5x</button>
     <button id="btn-theme" type="button" title="切换 Antigravity 图标霓虹配色">图标：Apple 虹彩</button>
     <button id="btn-fullscreen" type="button">全屏</button>
+    <a class="hud-link" href="https://github.com/lxd1313/antigravity-splash" target="_blank" rel="noopener noreferrer" title="在 GitHub 查看开源仓库">GitHub ★</a>
   </div>
 
   <script>

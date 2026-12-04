@@ -5,7 +5,12 @@
 **Windows / macOS / Linux 全平台无边框启动动画启动器 & 独立 HTML5 Canvas 开机欢迎动画**  
 **A sleek macOS "hello"-inspired splash launcher & standalone HTML5 Canvas animation for Antigravity on Windows, macOS, and Linux**
 
-[简体中文](#简体中文) · [English](#english) · [Releases](https://github.com/lxd1313/antigravity-splash/releases)
+[![Cross-Platform Check](https://github.com/lxd1313/antigravity-splash/actions/workflows/cross-platform-check.yml/badge.svg)](https://github.com/lxd1313/antigravity-splash/actions/workflows/cross-platform-check.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Try%20Online-6366f1?style=flat)](https://lxd1313.github.io/antigravity-splash/)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-2ea44f?style=flat)](#快速上手windows--macos--linux)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+[✨ 在线体验 Live Demo](https://lxd1313.github.io/antigravity-splash/) · [简体中文](#简体中文) · [English](#english) · [Releases](https://github.com/lxd1313/antigravity-splash/releases)
 
 <img src="docs/preview.gif" alt="Antigravity Splash Animation Preview" width="760" />
 
@@ -90,8 +95,9 @@
    ```
 - **独立预览**：`./linux/antigravity-splash-linux.sh --preview`
 
-#### 🌐 通用网页预览（任意平台浏览器）
-直接打开根目录 `index.html`，鼠标移到底部可呼出极简控制栏（播放/暂停、重播、切倍速、实时修改欢迎语、切换 `Apple 虹彩 / Google 四色` 与全屏）。
+#### 🌐 在线体验 & 通用网页预览（任意平台浏览器）
+- **免下载在线试玩**：直接访问 [**Live Demo**](https://lxd1313.github.io/antigravity-splash/)；
+- **本地离线预览**：直接打开根目录 `index.html`。鼠标移到底部可呼出极简控制栏（播放/暂停、重播、切倍速、实时修改欢迎语、切换 `Apple 虹彩 / Google 四色` 与全屏）。
 
 ### ⌨️ 播放快捷键
 
@@ -217,8 +223,8 @@ A minimalist dark-mode splash screen launcher & standalone HTML5 Canvas animatio
   # To revert: ./linux/shortcut-manager-linux.sh restore
   ```
 
-#### Browser Preview
-Open `index.html` directly in any modern browser and hover near the bottom to reveal live controls.
+#### Live Demo & Browser Preview
+Try it right away in your browser at [**Live Demo**](https://lxd1313.github.io/antigravity-splash/), or open `index.html` locally and hover near the bottom to reveal live controls.
 
 ### ⌨️ Controls
 
