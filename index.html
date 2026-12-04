@@ -205,14 +205,22 @@
 
       function sendLauncherSignal(endpoint) {
         if (!isLauncherMode) return;
-        // 优先走 WebView2 原生进程内通信通道（零网络开销、零延迟）
+        // 1. Windows WebView2 原生进程内通信通道（零网络开销、零延迟）
         if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
           try {
             window.chrome.webview.postMessage(endpoint);
             return;
           } catch (_) {}
         }
-        // 备用本地回环信号通道
+        // 2. macOS WKWebView / Linux WebKit2GTK 原生脚本消息桥接
+        if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.splash &&
+            typeof window.webkit.messageHandlers.splash.postMessage === 'function') {
+          try {
+            window.webkit.messageHandlers.splash.postMessage(endpoint);
+            return;
+          } catch (_) {}
+        }
+        // 3. 备用本地回环信号通道
         if (!signalPort) return;
         const url = `http://127.0.0.1:${signalPort}/${endpoint}`;
         try {

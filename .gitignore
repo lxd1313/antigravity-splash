@@ -1,8 +1,15 @@
 # 本机个人备份与快捷方式（严禁提交个人桌面原快捷方式）
 backup/
 *.lnk
+*.desktop.original
 
-# WebView2 运行时缓存与用户数据
+# macOS / Linux 编译与运行期产物
+macos/build/
+*.app/
+*.dSYM/
+*.o
+
+# WebView2 / WKWebView / WebKit 运行时缓存与用户数据
 WebView2Data/
 *.WebView2/
 EBWebView/

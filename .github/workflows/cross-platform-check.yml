@@ -1,0 +1,49 @@
+name: Cross-Platform Check
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Windows Launcher
+        shell: powershell
+        run: |
+          powershell -ExecutionPolicy Bypass -File .\build.ps1
+          Test-Path .\AntigravityLauncher.exe
+
+  macos-build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build macOS App Bundle (Swift + WKWebView)
+        run: |
+          chmod +x macos/*.sh
+          bash -n macos/build-macos.sh macos/shortcut-manager-macos.sh macos/antigravity-splash-macos.sh
+          ./macos/build-macos.sh
+          test -x macos/build/AntigravitySplash.app/Contents/MacOS/AntigravitySplash
+          plutil -lint macos/build/AntigravitySplash.app/Contents/Info.plist
+
+  linux-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GTK3 & WebKit2GTK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 xvfb
+      - name: Syntax Check & Xvfb Preview Smoke Test
+        run: |
+          chmod +x linux/*.sh linux/*.py
+          bash -n linux/antigravity-splash-linux.sh linux/shortcut-manager-linux.sh
+          python3 -m py_compile linux/antigravity_splash.py
+          timeout 25 xvfb-run -a -s "-screen 0 1280x800x24" python3 linux/antigravity_splash.py --preview

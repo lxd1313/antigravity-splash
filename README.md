@@ -2,8 +2,8 @@
 
 # Antigravity Splash
 
-**Windows 原生无边框启动动画启动器 & 独立 HTML5 Canvas 开机欢迎动画**  
-**A sleek macOS "hello"-inspired splash launcher & standalone HTML5 Canvas animation for Antigravity on Windows**
+**Windows / macOS / Linux 全平台无边框启动动画启动器 & 独立 HTML5 Canvas 开机欢迎动画**  
+**A sleek macOS "hello"-inspired splash launcher & standalone HTML5 Canvas animation for Antigravity on Windows, macOS, and Linux**
 
 [简体中文](#简体中文) · [English](#english) · [Releases](https://github.com/lxd1313/antigravity-splash/releases)
 
@@ -17,8 +17,8 @@
 
 ## 简体中文
 
-为 Windows 版 **Antigravity** 打造的纯黑极简开机启动动画启动器：  
-结合 **C# (WinForms + WebView2)** 原生宿主窗口与 **HTML5 Canvas** 动态手写渲染引擎，用流畅的开场动效吸收软件冷启动等待时间，让客户端界面顺滑自然地“迎面浮现”。
+为 **Antigravity（Windows / macOS / Linux）** 打造的纯黑极简开机启动动画启动器：  
+三端共用一套 **HTML5 Canvas** 动态手写渲染引擎与 `config.json` 配置，并各自提供轻量原生无边框宿主（Windows: `WinForms + WebView2` / macOS: `Swift + AppKit + WKWebView` / Linux: `Python + GTK3 + WebKit2GTK`），用流畅的开场动效吸收软件冷启动等待时间，让客户端界面顺滑自然地“迎面浮现”。
 
 ### ✨ 视觉效果分幕
 
@@ -46,27 +46,52 @@
 - **高 DPI 无边框自适应**：默认 `windowMode: "auto"`，自动对齐当前已打开或上次保存的 Antigravity 窗口尺寸、位置与最大化状态（读取 `%APPDATA%\Antigravity\window_state.json`）。
 - **一键绑定桌面图标（可随时还原）**：提供 `一键绑定桌面图标.cmd` / `一键还原桌面图标.cmd`，仅修改当前用户桌面的 `Antigravity.lnk` 并自动将原快捷方式备份到 `backup/`，不改动官方安装目录和开始菜单。
 
-### 📦 快速上手
+### 📦 快速上手（Windows / macOS / Linux）
 
-#### 环境要求
-- **系统**：Windows 10 / Windows 11 (x64)
-- **客户端**：已安装 Antigravity
-- **运行库**：Microsoft Edge WebView2 Runtime（Windows 11 默认内置，Windows 10 如缺失可从[微软官网](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)安装 Evergreen 运行时）
-
-#### 1. 下载即用（推荐）
-1. 下载本仓库或前往 [Releases](https://github.com/lxd1313/antigravity-splash/releases) 下载压缩包，解压到任意长期保留的目录（**注意：绑定桌面图标后请勿随意移动或删除该目录**）。
+#### 🪟 Windows（下载即用，推荐）
+- **环境要求**：Windows 10 / 11 (x64)、已安装 Antigravity、Microsoft Edge WebView2 Runtime（Win11 默认自带）。
+1. 下载本仓库或前往 [Releases](https://github.com/lxd1313/antigravity-splash/releases) 下载压缩包，解压到任意长期保留的目录（**绑定桌面图标后请勿随意移动或删除该目录**）。
 2. 双击运行 **`一键绑定桌面图标.cmd`**：
-   - 脚本会自动把你桌面原有的 `Antigravity` 快捷方式备份到 `backup/Antigravity.desktop.original.lnk`；
-   - 随后将桌面 `Antigravity` 快捷方式指向 `AntigravityLauncher.exe`（保留原名称与原图标）。
-3. 以后像往常一样直接双击桌面上的 **`Antigravity`** 图标，即可先播放开场动画再无缝进入客户端。
-4. 如需恢复直开原版，随时双击 **`一键还原桌面图标.cmd`** 即可从备份一键还原。
+   - 自动将原桌面 `Antigravity.lnk` 备份到 `backup/Antigravity.desktop.original.lnk`；
+   - 将桌面 `Antigravity` 图标改为经由 `AntigravityLauncher.exe` 启动（保留原名称与原图标）。
+3. 以后直接双击桌面 **`Antigravity`** 即可；如需还原，双击 **`一键还原桌面图标.cmd`**。
+- **独立预览**：`.\AntigravityLauncher.exe --preview`
 
-#### 2. 独立预览与网页调试模式
-- **仅预览启动器窗口**（不启动真实客户端）：
-  ```powershell
-  .\AntigravityLauncher.exe --preview
-  ```
-- **仅在浏览器中预览 / 实时调参**：直接双击打开 `index.html`，鼠标移到底部可呼出极简控制栏（支持播放/暂停、重播、切倍速、实时修改欢迎语、切换 `Apple 虹彩 / Google 四色` 与全屏）。
+#### 🍎 macOS（Swift 原生 `WKWebView` 应用包）
+- **环境要求**：macOS 12+、已安装 Antigravity、Xcode Command Line Tools（若无 `swiftc` 可运行 `xcode-select --install`）。
+1. 克隆仓库后赋予脚本执行权限并编译：
+   ```bash
+   chmod +x macos/*.sh
+   ./macos/build-macos.sh          # 支持传入 --universal 构建 arm64+x86_64 通用二进制
+   ```
+2. 一键安装到 `~/Applications/Antigravity Splash.app`（自动复用官方 `.icns` 图标，**绝不破坏原版 `/Applications/Antigravity.app` 签名**）：
+   ```bash
+   ./macos/shortcut-manager-macos.sh bind --desktop   # 去掉 --desktop 则仅安装到 ~/Applications
+   ```
+3. 可将 **`Antigravity Splash.app`** 拖入程序坞（Dock）或双击桌面快捷入口启动；如需移除并还原：
+   ```bash
+   ./macos/shortcut-manager-macos.sh restore
+   ```
+- **独立预览**：`./macos/antigravity-splash-macos.sh --preview`
+
+#### 🐧 Linux（GTK 3 + WebKit2GTK，兼容 X11 与 Wayland）
+- **环境要求**：Python 3、PyGObject 与 WebKit2GTK（同时兼容 `4.1` 与 `4.0` API）：
+  - **Ubuntu / Debian**：`sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1`（旧版系统可换 `gir1.2-webkit2-4.0`）
+  - **Fedora**：`sudo dnf install python3-gobject gtk3 webkit2gtk4.1`
+  - **Arch Linux**：`sudo pacman -S python-gobject gtk3 webkit2gtk-4.1`
+1. 赋予脚本执行权限并绑定用户级启动器（写入 `~/.local/share/applications/antigravity.desktop`，**无需 sudo，自动识别原客户端路径并保留原图标**）：
+   ```bash
+   chmod +x linux/*.sh linux/*.py
+   ./linux/shortcut-manager-linux.sh bind --desktop
+   ```
+2. 如需还原默认启动方式：
+   ```bash
+   ./linux/shortcut-manager-linux.sh restore
+   ```
+- **独立预览**：`./linux/antigravity-splash-linux.sh --preview`
+
+#### 🌐 通用网页预览（任意平台浏览器）
+直接打开根目录 `index.html`，鼠标移到底部可呼出极简控制栏（播放/暂停、重播、切倍速、实时修改欢迎语、切换 `Apple 虹彩 / Google 四色` 与全屏）。
 
 ### ⌨️ 播放快捷键
 
@@ -101,34 +126,37 @@
 | `windowMode` | `"auto"`（默认，对齐客户端真实位置尺寸）、`"fit"`（屏幕比例居中圆角大窗）、`"workarea"`（铺满任务栏上方工作区）、`"custom"`（按下方宽高居中）。 |
 | `width` / `height` | 仅在 `windowMode` 为 `"custom"` 时生效的窗口逻辑宽高。 |
 | `launchAntigravity` | 是否在动画期间真实拉起目标客户端（设为 `false` 等同于纯预览模式）。 |
-| `antigravityExe` | 目标程序路径，支持环境变量（默认 `%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe`）。 |
+| `antigravityExe` | 目标程序路径，支持环境变量（Windows 默认 `%LOCALAPPDATA%\Programs\Antigravity\Antigravity.exe`；macOS/Linux 会自动忽略 Windows 路径并探测本机安装）。 |
+| `antigravityMac` / `antigravityLinux` | *(可选)* 分别显式指定 macOS `.app` 或 Linux 可执行文件路径，优先级高于自动探测。 |
 | `antigravityArgs` | 附加启动参数，默认携带 `--remote-debugging-port=0` 兼容调试端口插件；外部传入启动器的参数也会一并透传。 |
 
 ### 🛠️ 从源码编译
 
-Windows 10 / 11 自带 `.NET Framework 4.8` 编译器（`csc.exe`），无需安装 Visual Studio 即可在 PowerShell 中直接编译：
+- **Windows**（自带 `.NET Framework 4.8` `csc.exe`，无需 Visual Studio）：
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\build.ps1
+  ```
+- **macOS**（Swift 5 + AppKit + WKWebView）：
+  ```bash
+  ./macos/build-macos.sh
+  ```
+- **Linux**：Python 脚本直接解释运行，无需提前编译。
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\build.ps1
-```
-
-> 若修改 `AntigravityLauncher.cs`，请注意脚本基于 `.NET Framework 4.8` 默认 C# 5 编译器语法构建。
+> macOS 与 Linux 端也支持在 `~/.config/antigravity-splash/config.json` 放置个人配置覆盖仓库默认的 `config.json`。
 
 ### 📁 目录结构
 
 ```text
 antigravity-splash/
-├── AntigravityLauncher.cs            # C# WinForms + WebView2 启动器源码
-├── AntigravityLauncher.exe           # 预编译启动器可执行文件 (x64)
-├── index.html                        # HTML5 Canvas 动画主引擎（支持独立浏览器运行）
-├── config.json                       # 启动器外部配置文件
-├── build.ps1                         # 基于 csc.exe 的一键编译脚本
-├── shortcut-manager.ps1              # 桌面快捷方式绑定 / 还原 / 状态检查脚本
-├── 一键绑定桌面图标.cmd               # 绑定桌面 Antigravity 图标批处理入口
-├── 一键还原桌面图标.cmd               # 还原原始桌面图标批处理入口
-├── antigravity.ico                   # 启动器 EXE 图标资源
-├── Microsoft.Web.WebView2.*.dll      # WebView2 运行时托管互操作程序集
-├── WebView2Loader.dll                # WebView2 原生加载器 (x64)
+├── index.html                        # 跨平台 HTML5 Canvas 动画主引擎
+├── config.json                       # 跨平台共用默认配置
+├── AntigravityLauncher.cs / .exe     # Windows WinForms + WebView2 启动器
+├── build.ps1 / shortcut-manager.ps1  # Windows 编译与桌面快捷方式管理
+├── 一键绑定桌面图标.cmd / 一键还原... # Windows 快捷批处理入口
+├── antigravity.ico / *.dll           # Windows 图标与 WebView2 运行时互操作程序集
+├── macos/                            # macOS 原生 Swift 启动器、Info.plist 与打包绑定脚本
+├── linux/                            # Linux 原生 GTK3+WebKit2GTK 启动器与 XDG 绑定脚本
+├── .github/workflows/                # 三端 CI 编译与 Xvfb 冒烟测试工作流
 └── docs/                             # README 展示截图与动图
 ```
 
@@ -147,7 +175,7 @@ Antigravity 及其图标商标归 Google LLC 所有；"hello" 开场手写与极
 
 ## English
 
-A minimalist dark-mode splash screen launcher & standalone HTML5 Canvas animation built for **Antigravity on Windows**, combining a lightweight **C# (WinForms + WebView2)** borderless host with custom cursive calligraphy rendering to seamlessly cover cold-start loading time.
+A minimalist dark-mode splash screen launcher & standalone HTML5 Canvas animation built for **Antigravity on Windows, macOS, and Linux**, pairing a shared Canvas calligraphy renderer with lightweight native borderless hosts (`WinForms + WebView2` / `Swift + AppKit + WKWebView` / `GTK3 + WebKit2GTK`) to smoothly cover cold-start loading time.
 
 ### ✨ Highlights
 
@@ -162,25 +190,35 @@ A minimalist dark-mode splash screen launcher & standalone HTML5 Canvas animatio
 
 ### 📦 Quick Start
 
-#### Requirements
-- Windows 10 / 11 (x64)
-- Antigravity installed on your machine
-- Microsoft Edge WebView2 Runtime (built into Windows 11; available via Microsoft's Evergreen installer on Windows 10)
+#### Windows
+1. Download the repository or grab the zip from [Releases](https://github.com/lxd1313/antigravity-splash/releases) into a permanent folder.
+2. Double-click **`一键绑定桌面图标.cmd`** (or run `powershell -ExecutionPolicy Bypass -File .\shortcut-manager.ps1 -Action bind`) to back up your Desktop `Antigravity.lnk` and bind it to `AntigravityLauncher.exe`.
+3. Preview without launching the IDE: `.\AntigravityLauncher.exe --preview`.
 
-#### Setup
-1. Clone this repository or download the zip package from [Releases](https://github.com/lxd1313/antigravity-splash/releases) into a permanent folder.
-2. Double-click **`一键绑定桌面图标.cmd`** (or run `powershell -ExecutionPolicy Bypass -File .\shortcut-manager.ps1 -Action bind`):
-   - Automatically backs up your existing Desktop `Antigravity.lnk` to `backup/Antigravity.desktop.original.lnk` (ignored by Git);
-   - Rebinds your Desktop `Antigravity` shortcut to `AntigravityLauncher.exe` while keeping the original icon and name.
-3. Double-click **`Antigravity`** on your Desktop as usual.
-4. To revert at any time, run **`一键还原桌面图标.cmd`** (or `.\shortcut-manager.ps1 -Action restore`).
-
-#### Standalone Preview
-- Preview the native launcher window without opening the client:
-  ```powershell
-  .\AntigravityLauncher.exe --preview
+#### macOS (Swift + AppKit + WKWebView)
+- Requirements: macOS 12+, Antigravity, Xcode Command Line Tools (`xcode-select --install`).
+  ```bash
+  chmod +x macos/*.sh
+  ./macos/build-macos.sh                          # add --universal for arm64 + x86_64
+  ./macos/shortcut-manager-macos.sh bind --desktop # installs into ~/Applications without touching /Applications/Antigravity.app
+  ./macos/antigravity-splash-macos.sh --preview   # preview only
+  # To uninstall: ./macos/shortcut-manager-macos.sh restore
   ```
-- Open `index.html` directly in any modern browser and hover near the bottom to reveal live controls (play/pause, replay, speed, live text editing, `Apple / Google` theme toggle, fullscreen).
+
+#### Linux (Python 3 + GTK 3 + WebKit2GTK, X11 & Wayland)
+- Requirements: PyGObject + WebKit2GTK (`4.1` or `4.0`):
+  - Ubuntu/Debian: `sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1`
+  - Fedora: `sudo dnf install python3-gobject gtk3 webkit2gtk4.1`
+  - Arch Linux: `sudo pacman -S python-gobject gtk3 webkit2gtk-4.1`
+  ```bash
+  chmod +x linux/*.sh linux/*.py
+  ./linux/shortcut-manager-linux.sh bind --desktop # installs user-level ~/.local/share/applications/antigravity.desktop (no sudo)
+  ./linux/antigravity-splash-linux.sh --preview    # preview only
+  # To revert: ./linux/shortcut-manager-linux.sh restore
+  ```
+
+#### Browser Preview
+Open `index.html` directly in any modern browser and hover near the bottom to reveal live controls.
 
 ### ⌨️ Controls
 
@@ -198,7 +236,8 @@ Edit `config.json` directly (no rebuild required):
 - `speed`: Playback multiplier from `0.5` to `3.0` (default `1.5`, ~`7.5s` main animation; `1.0` = `11.2s`).
 - `windowMode`: `"auto"` (match Antigravity window state), `"fit"` (comfortable centered rounded window), `"workarea"` (fill above taskbar), or `"custom"` (`width` x `height`).
 - `launchAntigravity`: `true` or `false`.
-- `antigravityExe`: Target executable path (supports env vars like `%LOCALAPPDATA%`).
+- `antigravityExe`: Target executable path (supports env vars on Windows; macOS/Linux automatically ignore Windows defaults and auto-detect local installs).
+- `antigravityMac` / `antigravityLinux`: *(Optional)* Explicit path overrides for macOS `.app` or Linux binary; both platforms also read `~/.config/antigravity-splash/config.json` if present.
 - `antigravityArgs`: Extra CLI arguments forwarded to the executable (defaults to `--remote-debugging-port=0`; external CLI args passed to the launcher are appended automatically).
 
 ### 🛠️ Build from Source
