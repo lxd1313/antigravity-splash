@@ -1,0 +1,11 @@
+{
+  "text": "Welcome Antigravity",
+  "theme": "apple",
+  "speed": 1.5,
+  "windowMode": "auto",
+  "width": 1360,
+  "height": 840,
+  "launchAntigravity": true,
+  "antigravityExe": "%LOCALAPPDATA%\\Programs\\Antigravity\\Antigravity.exe",
+  "antigravityArgs": "--remote-debugging-port=0"
+}

@@ -1,0 +1,30 @@
+# 本机个人备份与快捷方式（严禁提交个人桌面原快捷方式）
+backup/
+*.lnk
+
+# WebView2 运行时缓存与用户数据
+WebView2Data/
+*.WebView2/
+EBWebView/
+
+# 构建/发布打包临时目录
+release/
+dist/
+*.zip
+*.7z
+
+# 编译调试符号与日志
+*.pdb
+*.log
+*.tmp
+tmp/
+scratch/
+
+# 编辑器与系统文件
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
+__pycache__/

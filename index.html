@@ -1,0 +1,1927 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Antigravity Welcome Splash</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #000000;
+      --hud-bg: rgba(18, 18, 22, 0.72);
+      --hud-border: rgba(255, 255, 255, 0.14);
+      --hud-text: rgba(255, 255, 255, 0.88);
+      --hud-muted: rgba(255, 255, 255, 0.56);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "SF Pro Display", "Microsoft YaHei UI", sans-serif;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body.launcher-mode {
+      cursor: default;
+    }
+
+    #stage-wrap {
+      position: fixed;
+      inset: 0;
+      background: #000000;
+      display: grid;
+      place-items: center;
+    }
+
+    #stage {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* 预览模式下的极简悬浮控制栏（启动器模式自动隐藏） */
+    .hud {
+      position: fixed;
+      left: 50%;
+      bottom: 24px;
+      transform: translateX(-50%) translateY(8px);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: var(--hud-bg);
+      border: 1px solid var(--hud-border);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease, transform 0.3s ease;
+      z-index: 20;
+    }
+
+    body.preview-mode:hover .hud,
+    body.preview-mode .hud:focus-within,
+    body.preview-mode.hud-visible .hud {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+      pointer-events: auto;
+    }
+
+    body.launcher-mode .hud,
+    body.launcher-mode .skip-hint {
+      display: none !important;
+    }
+
+    .hud button,
+    .hud input {
+      font: inherit;
+      font-size: 13px;
+      color: var(--hud-text);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      height: 32px;
+      padding: 0 12px;
+      outline: none;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .hud button {
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .hud button:hover {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.28);
+    }
+
+    .hud button:focus-visible,
+    .hud input:focus-visible {
+      outline: 2px solid #749bff;
+      outline-offset: 2px;
+    }
+
+    .hud input {
+      width: 196px;
+      background: rgba(0, 0, 0, 0.45);
+    }
+
+    .hud .divider {
+      width: 1px;
+      height: 18px;
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .hud .time-readout {
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+      color: var(--hud-muted);
+      min-width: 72px;
+      text-align: center;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .hud {
+        transition: opacity 0.15s ease;
+      }
+    }
+  </style>
+</head>
+<body class="preview-mode">
+  <div id="stage-wrap">
+    <canvas id="stage" aria-label="Antigravity 启动欢迎动画"></canvas>
+  </div>
+
+  <!-- 预览交互控制栏（支持暂停、重播、自定义文案、倍速与配色切换，满足无障碍暂停规范） -->
+  <div class="hud" role="toolbar" aria-label="启动动画控制">
+    <button id="btn-play-pause" type="button">暂停</button>
+    <button id="btn-replay" type="button">重播</button>
+    <span class="time-readout" id="time-readout">0.0s / 7.5s</span>
+    <span class="divider" aria-hidden="true"></span>
+    <input id="input-text" type="text" value="Welcome Antigravity" aria-label="手写欢迎语" placeholder="Welcome Antigravity" />
+    <button id="btn-speed" type="button" title="切换播放倍速">倍速：1.5x</button>
+    <button id="btn-theme" type="button" title="切换 Antigravity 图标霓虹配色">图标：Apple 虹彩</button>
+    <button id="btn-fullscreen" type="button">全屏</button>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =========================================================================
+      // 1. 启动参数解析与配置（支持 URL 参数用于启动器与自动化截帧 QA）
+      // =========================================================================
+      const params = new URLSearchParams(window.location.search);
+      const isLauncherMode = params.get('mode') === 'launcher';
+      const signalPort = params.get('port') || '';
+      const staticTimeParam = params.has('t') ? parseFloat(params.get('t')) : null;
+      const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+      const speedParam = parseFloat(params.get('speed'));
+
+      const CONFIG = {
+        text: params.get('text') || 'Welcome Antigravity',
+        // 图标默认采用 Apple 极光柔光虹彩；支持切换为 'google'（官方四色霓虹）
+        iconTheme: params.get('theme') === 'google' ? 'google' : 'apple',
+        // 播放倍速（默认 1.5x，实际时长约 7.5 秒，轻快不拖沓；可在 config.json 或 ?speed= 自由调节）
+        playbackSpeed: (!Number.isNaN(speedParam) && speedParam >= 0.5 && speedParam <= 3.0) ? speedParam : 1.5,
+        // 基准逻辑时长 11.2 秒（含结尾 5 层框逐层放大冲出窗口外的穿屏转场）
+        totalDuration: 11.2,
+        // 启动器模式下一开场即后台静默预热拉起 Antigravity.exe，用动画时长完全吸收冷启动等待
+        launchTriggerTime: 0.65,
+        // 在最内层光框放大掠过屏幕边缘的瞬间触发平滑淡出，让底层 Antigravity 客户端自然浮现
+        revealTriggerTime: 10.55,
+        // 是否在预览模式下自动循环（单次停留后可重播，不打扰）
+        autoLoopInPreview: true,
+        previewLoopPause: 1.0,
+      };
+
+      if (isLauncherMode) {
+        document.body.classList.remove('preview-mode');
+        document.body.classList.add('launcher-mode');
+      } else {
+        document.body.classList.add('hud-visible');
+        setTimeout(() => document.body.classList.remove('hud-visible'), 2600);
+      }
+
+      // 与 Windows 原生启动器通信（仅当 mode=launcher 且提供本地回环端口时生效）
+      let sentReady = false;
+      let sentLaunch = false;
+      let sentReveal = false;
+      let sentDone = false;
+
+      function sendLauncherSignal(endpoint) {
+        if (!isLauncherMode) return;
+        // 优先走 WebView2 原生进程内通信通道（零网络开销、零延迟）
+        if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
+          try {
+            window.chrome.webview.postMessage(endpoint);
+            return;
+          } catch (_) {}
+        }
+        // 备用本地回环信号通道
+        if (!signalPort) return;
+        const url = `http://127.0.0.1:${signalPort}/${endpoint}`;
+        try {
+          if (navigator.sendBeacon) {
+            navigator.sendBeacon(url, '1');
+          } else {
+            fetch(url, { method: 'POST', mode: 'no-cors', keepalive: true }).catch(() => {});
+          }
+        } catch (_) {
+          // 忽略关闭瞬间的网络中断
+        }
+      }
+
+      // =========================================================================
+      // 2. 数学工具与缓动函数（遵循 Disney 动画节奏与确定性求值）
+      // =========================================================================
+      const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+      const lerp = (a, b, t) => a + (b - a) * t;
+      const invLerp = (a, b, v) => (b === a ? 0 : clamp((v - a) / (b - a), 0, 1));
+      const smoothstep = (t) => {
+        const x = clamp(t, 0, 1);
+        return x * x * (3 - 2 * x);
+      };
+      const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+      const easeInOutCubic = (t) => {
+        const x = clamp(t, 0, 1);
+        return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+      };
+      const easeOutExpo = (t) => {
+        const x = clamp(t, 0, 1);
+        return x === 1 ? 1 : 1 - Math.pow(2, -10 * x);
+      };
+      const easeOutQuart = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 4);
+      const easeInCubic = (t) => {
+        const x = clamp(t, 0, 1);
+        return x * x * x;
+      };
+      // 物理微过冲弹簧缓动（用于 Logo 绽放与微弹性回落）
+      function easeOutBackSoft(t, overshoot = 1.12) {
+        const x = clamp(t, 0, 1);
+        const c1 = overshoot;
+        const c3 = c1 + 1;
+        return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+      }
+
+      // 16 进制颜色插值
+      function hexToRgb(hex) {
+        const clean = hex.replace('#', '');
+        const num = parseInt(clean, 16);
+        return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+      }
+
+      function samplePalette(stops, t) {
+        const u = clamp(t, 0, 1);
+        if (u <= stops[0].pos) return stops[0].rgb;
+        const last = stops[stops.length - 1];
+        if (u >= last.pos) return last.rgb;
+        for (let i = 0; i < stops.length - 1; i++) {
+          const a = stops[i];
+          const b = stops[i + 1];
+          if (u >= a.pos && u <= b.pos) {
+            const f = (u - a.pos) / (b.pos - a.pos);
+            return [
+              Math.round(lerp(a.rgb[0], b.rgb[0], f)),
+              Math.round(lerp(a.rgb[1], b.rgb[1], f)),
+              Math.round(lerp(a.rgb[2], b.rgb[2], f)),
+            ];
+          }
+        }
+        return last.rgb;
+      }
+
+      const rgbStr = (rgb, alpha = 1) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${alpha})`;
+
+      // 手写字体霓虹渐变（复刻原视频 Apple 极光柔光虹彩：天青蓝 -> 薰衣草紫 -> 玫瑰粉 -> 暖蜜桃金 -> 淡薄荷冰青）
+      const TEXT_GRADIENT = [
+        { pos: 0.00, rgb: hexToRgb('#7BE0FF') },
+        { pos: 0.22, rgb: hexToRgb('#9B9BFF') },
+        { pos: 0.44, rgb: hexToRgb('#DF92F4') },
+        { pos: 0.64, rgb: hexToRgb('#FF9EB8') },
+        { pos: 0.82, rgb: hexToRgb('#FFD699') },
+        { pos: 1.00, rgb: hexToRgb('#A8F3E8') },
+      ];
+
+      // =========================================================================
+      // 3. Centripetal Catmull-Rom 样条曲线引擎（保证书法笔触丝滑无尖刺）
+      // =========================================================================
+      function sampleCatmullRomSegment(p0, p1, p2, p3, samples, alpha = 0.5) {
+        const dist = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const d01 = Math.max(dist(p0, p1), 1e-4);
+        const d12 = Math.max(dist(p1, p2), 1e-4);
+        const d23 = Math.max(dist(p2, p3), 1e-4);
+
+        const t0 = 0;
+        const t1 = t0 + Math.pow(d01, alpha);
+        const t2 = t1 + Math.pow(d12, alpha);
+        const t3 = t2 + Math.pow(d23, alpha);
+
+        const out = [];
+        for (let i = 0; i < samples; i++) {
+          const t = lerp(t1, t2, i / samples);
+          const A1x = ((t1 - t) / (t1 - t0)) * p0[0] + ((t - t0) / (t1 - t0)) * p1[0];
+          const A1y = ((t1 - t) / (t1 - t0)) * p0[1] + ((t - t0) / (t1 - t0)) * p1[1];
+          const A2x = ((t2 - t) / (t2 - t1)) * p1[0] + ((t - t1) / (t2 - t1)) * p2[0];
+          const A2y = ((t2 - t) / (t2 - t1)) * p1[1] + ((t - t1) / (t2 - t1)) * p2[1];
+          const A3x = ((t3 - t) / (t3 - t2)) * p2[0] + ((t - t2) / (t3 - t2)) * p3[0];
+          const A3y = ((t3 - t) / (t3 - t2)) * p2[1] + ((t - t2) / (t3 - t2)) * p3[1];
+
+          const B1x = ((t2 - t) / (t2 - t0)) * A1x + ((t - t0) / (t2 - t0)) * A2x;
+          const B1y = ((t2 - t) / (t2 - t0)) * A1y + ((t - t0) / (t2 - t0)) * A2y;
+          const B2x = ((t3 - t) / (t3 - t1)) * A2x + ((t - t1) / (t3 - t1)) * A3x;
+          const B2y = ((t3 - t) / (t3 - t1)) * A2y + ((t - t1) / (t3 - t1)) * A3y;
+
+          const Cx = ((t2 - t) / (t2 - t1)) * B1x + ((t - t1) / (t2 - t1)) * B2x;
+          const Cy = ((t2 - t) / (t2 - t1)) * B1y + ((t - t1) / (t2 - t1)) * B2y;
+          out.push([Cx, Cy]);
+        }
+        return out;
+      }
+
+      function buildSmoothPolyline(controlPts, samplesPerSeg = 14) {
+        if (!controlPts || controlPts.length === 0) return [];
+        if (controlPts.length === 1) return [controlPts[0].slice()];
+        if (controlPts.length === 2) {
+          const pts = [];
+          for (let i = 0; i <= samplesPerSeg; i++) {
+            const f = i / samplesPerSeg;
+            pts.push([lerp(controlPts[0][0], controlPts[1][0], f), lerp(controlPts[0][1], controlPts[1][1], f)]);
+          }
+          return pts;
+        }
+        // 自动构造首尾幽灵端点
+        const firstGhost = [
+          2 * controlPts[0][0] - controlPts[1][0],
+          2 * controlPts[0][1] - controlPts[1][1],
+        ];
+        const lastIdx = controlPts.length - 1;
+        const lastGhost = [
+          2 * controlPts[lastIdx][0] - controlPts[lastIdx - 1][0],
+          2 * controlPts[lastIdx][1] - controlPts[lastIdx - 1][1],
+        ];
+        const ext = [firstGhost, ...controlPts, lastGhost];
+        const result = [];
+        for (let i = 1; i < ext.length - 2; i++) {
+          const seg = sampleCatmullRomSegment(ext[i - 1], ext[i], ext[i + 1], ext[i + 2], samplesPerSeg);
+          for (const p of seg) result.push(p);
+        }
+        result.push(controlPts[lastIdx].slice());
+        return result;
+      }
+
+      // =========================================================================
+      // 4. Apple 风格现代连笔手写字形骨架库（统一基线 y=0，x高 y=-0.50，升部 y=-1.12，降部 y=0.58）
+      //    每个字母包含：
+      //    - w: 逻辑字宽
+      //    - strokes: 主连笔分段（含 cusp 折返，数组内每项为一条平滑 Catmull-Rom 折线，可设 wScale 控制压感粗细）
+      //    - accents: 抬笔点缀笔画（如 i 的点、t 的横杠、A 的腰线），在主笔画掠过后轻盈点睛
+      //    - joinIn / joinOut: 是否支持前后丝滑连笔
+      // =========================================================================
+      const GLYPHS = {
+        W: {
+          w: 1.30,
+          joinIn: false,
+          joinOut: false,
+          strokes: [
+            {
+              pts: [
+                [-0.08, -0.82], [0.02, -1.06], [0.10, -0.96],
+                [0.18, -0.44], [0.28, -0.02], [0.40, -0.04],
+                [0.52, -0.46], [0.62, -0.84], [0.68, -0.82],
+                [0.76, -0.44], [0.88, -0.02], [1.00, -0.05],
+                [1.14, -0.54], [1.24, -1.04]
+              ],
+            },
+          ],
+        },
+        A: {
+          w: 0.94,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.02, -0.04],
+          exit: [0.94, -0.08],
+          strokes: [
+            // 向 Antigravity 弧拱致敬的圆润单笔大 A 轮廓
+            {
+              pts: [
+                [0.02, -0.04], [0.16, -0.26], [0.34, -0.78], [0.50, -1.14],
+                [0.58, -1.12], [0.66, -0.74], [0.74, -0.24], [0.82, -0.02], [0.94, -0.08]
+              ],
+            },
+          ],
+          accents: [
+            {
+              pts: [[0.20, -0.38], [0.48, -0.43], [0.76, -0.38]],
+              wScale: 0.84,
+            },
+          ],
+        },
+        C: {
+          w: 0.84,
+          joinIn: false,
+          joinOut: true,
+          exit: [0.84, -0.08],
+          strokes: [
+            {
+              pts: [
+                [0.74, -0.92], [0.64, -1.10], [0.38, -1.10],
+                [0.14, -0.84], [0.06, -0.42], [0.18, -0.08],
+                [0.46, 0.02], [0.70, -0.06], [0.84, -0.08]
+              ],
+            },
+          ],
+        },
+        e: {
+          w: 0.56,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.56, -0.08],
+          strokes: [
+            {
+              pts: [
+                [0.00, -0.08], [0.22, -0.20], [0.42, -0.38], [0.38, -0.51],
+                [0.21, -0.50], [0.09, -0.34], [0.12, -0.09], [0.32, 0.01], [0.56, -0.08]
+              ],
+            },
+          ],
+        },
+        l: {
+          w: 0.44,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.44, -0.08],
+          strokes: [
+            {
+              pts: [
+                [0.00, -0.08], [0.18, -0.40], [0.33, -0.90], [0.31, -1.15],
+                [0.18, -1.13], [0.10, -0.74], [0.12, -0.22], [0.22, 0.01], [0.44, -0.08]
+              ],
+            },
+          ],
+        },
+        c: {
+          w: 0.52,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.52, -0.08],
+          strokes: [
+            { pts: [[0.00, -0.08], [0.16, -0.32], [0.34, -0.50], [0.45, -0.45]], wScale: 0.85 },
+            { pts: [[0.45, -0.45], [0.32, -0.51], [0.15, -0.42], [0.09, -0.21], [0.19, -0.01], [0.37, 0.00], [0.52, -0.08]] },
+          ],
+        },
+        o: {
+          w: 0.58,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.58, -0.30],
+          strokes: [
+            { pts: [[0.00, -0.08], [0.15, -0.34], [0.34, -0.50], [0.46, -0.44]], wScale: 0.82 },
+            {
+              pts: [
+                [0.46, -0.44], [0.30, -0.51], [0.13, -0.38], [0.10, -0.14],
+                [0.25, 0.01], [0.44, -0.09], [0.49, -0.33], [0.44, -0.45],
+                [0.39, -0.36], [0.48, -0.29], [0.58, -0.30]
+              ],
+            },
+          ],
+        },
+        m: {
+          w: 1.02,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.30],
+          exit: [1.02, -0.08],
+          strokes: [
+            { pts: [[0.00, -0.30], [0.08, -0.48], [0.17, -0.35], [0.16, -0.02]] },
+            { pts: [[0.16, -0.02], [0.24, -0.34], [0.40, -0.50], [0.50, -0.34], [0.49, -0.02]] },
+            { pts: [[0.49, -0.02], [0.58, -0.34], [0.74, -0.50], [0.84, -0.34], [0.83, -0.08], [0.90, 0.00], [1.02, -0.08]] },
+          ],
+        },
+        n: {
+          w: 0.68,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.68, -0.08],
+          strokes: [
+            { pts: [[0.00, -0.08], [0.09, -0.34], [0.16, -0.49], [0.16, -0.02]] },
+            { pts: [[0.16, -0.02], [0.26, -0.34], [0.42, -0.50], [0.52, -0.34], [0.51, -0.07], [0.58, 0.00], [0.68, -0.08]] },
+          ],
+        },
+        t: {
+          w: 0.44,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.44, -0.08],
+          strokes: [
+            { pts: [[0.00, -0.08], [0.14, -0.38], [0.24, -0.84]], wScale: 0.88 },
+            { pts: [[0.24, -0.84], [0.20, -0.42], [0.19, -0.08], [0.28, 0.01], [0.44, -0.08]] },
+          ],
+          accents: [
+            { pts: [[0.04, -0.54], [0.22, -0.56], [0.40, -0.54]], wScale: 0.84 },
+          ],
+        },
+        i: {
+          w: 0.36,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.36, -0.08],
+          strokes: [
+            { pts: [[0.00, -0.08], [0.12, -0.28], [0.19, -0.49]], wScale: 0.86 },
+            { pts: [[0.19, -0.49], [0.15, -0.22], [0.16, -0.05], [0.24, 0.01], [0.36, -0.08]] },
+          ],
+          accents: [
+            { pts: [[0.20, -0.71], [0.23, -0.73]], wScale: 1.15, isDot: true },
+          ],
+        },
+        g: {
+          w: 0.60,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.60, -0.08],
+          strokes: [
+            { pts: [[0.00, -0.08], [0.16, -0.34], [0.34, -0.50], [0.45, -0.45]], wScale: 0.82 },
+            {
+              pts: [
+                [0.45, -0.45], [0.29, -0.51], [0.12, -0.38], [0.10, -0.14],
+                [0.23, 0.00], [0.40, -0.14], [0.47, -0.46]
+              ],
+            },
+            {
+              pts: [
+                [0.47, -0.46], [0.44, -0.04], [0.39, 0.38], [0.28, 0.58],
+                [0.14, 0.54], [0.14, 0.32], [0.34, 0.08], [0.60, -0.08]
+              ],
+            },
+          ],
+        },
+        r: {
+          w: 0.50,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.50, -0.08],
+          strokes: [
+            { pts: [[0.00, -0.08], [0.10, -0.30], [0.17, -0.50], [0.25, -0.44], [0.35, -0.48]], wScale: 0.90 },
+            { pts: [[0.35, -0.48], [0.32, -0.24], [0.33, -0.05], [0.40, 0.01], [0.50, -0.08]] },
+          ],
+        },
+        a: {
+          w: 0.60,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.60, -0.08],
+          strokes: [
+            { pts: [[0.00, -0.08], [0.16, -0.34], [0.34, -0.50], [0.45, -0.45]], wScale: 0.82 },
+            {
+              pts: [
+                [0.45, -0.45], [0.29, -0.51], [0.12, -0.38], [0.10, -0.14],
+                [0.23, 0.00], [0.40, -0.14], [0.46, -0.46]
+              ],
+            },
+            { pts: [[0.46, -0.46], [0.44, -0.18], [0.46, -0.02], [0.53, 0.01], [0.60, -0.08]] },
+          ],
+        },
+        v: {
+          w: 0.60,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.60, -0.26],
+          strokes: [
+            {
+              pts: [
+                [0.00, -0.08], [0.10, -0.36], [0.17, -0.49],
+                [0.21, -0.22], [0.29, -0.01], [0.39, -0.06],
+                [0.47, -0.32], [0.51, -0.47], [0.50, -0.32], [0.60, -0.26]
+              ],
+            },
+          ],
+        },
+        y: {
+          w: 0.64,
+          joinIn: true,
+          joinOut: true,
+          entry: [0.00, -0.08],
+          exit: [0.64, -0.12],
+          strokes: [
+            {
+              pts: [
+                [0.00, -0.08], [0.10, -0.36], [0.16, -0.49],
+                [0.15, -0.20], [0.24, 0.00], [0.38, -0.12], [0.48, -0.48]
+              ],
+            },
+            {
+              pts: [
+                [0.48, -0.48], [0.45, -0.04], [0.40, 0.38], [0.29, 0.58],
+                [0.15, 0.54], [0.15, 0.31], [0.38, 0.04], [0.64, -0.12]
+              ],
+            },
+          ],
+        },
+        // 补充常用英文字母，支持用户自由输入名字或欢迎语
+        h: {
+          w: 0.66, joinIn: true, joinOut: true, entry: [0, -0.08], exit: [0.66, -0.08],
+          strokes: [
+            { pts: [[0, -0.08], [0.16, -0.44], [0.30, -0.92], [0.28, -1.14], [0.16, -1.12], [0.11, -0.66], [0.14, -0.02]] },
+            { pts: [[0.14, -0.02], [0.24, -0.34], [0.40, -0.50], [0.50, -0.34], [0.49, -0.06], [0.56, 0.01], [0.66, -0.08]] },
+          ],
+        },
+        d: {
+          w: 0.62, joinIn: true, joinOut: true, entry: [0, -0.08], exit: [0.62, -0.08],
+          strokes: [
+            { pts: [[0, -0.08], [0.16, -0.34], [0.34, -0.50], [0.44, -0.45]], wScale: 0.82 },
+            { pts: [[0.44, -0.45], [0.28, -0.51], [0.12, -0.37], [0.10, -0.13], [0.24, 0.01], [0.40, -0.18], [0.50, -1.12]] },
+            { pts: [[0.50, -1.12], [0.46, -0.52], [0.45, -0.06], [0.53, 0.01], [0.62, -0.08]] },
+          ],
+        },
+        s: {
+          w: 0.50, joinIn: true, joinOut: true, entry: [0, -0.08], exit: [0.50, -0.08],
+          strokes: [
+            { pts: [[0, -0.08], [0.15, -0.30], [0.26, -0.50]] },
+            { pts: [[0.26, -0.50], [0.38, -0.36], [0.39, -0.14], [0.26, 0.00], [0.12, -0.04], [0.26, -0.02], [0.50, -0.08]] },
+          ],
+        },
+        u: {
+          w: 0.62, joinIn: true, joinOut: true, entry: [0, -0.08], exit: [0.62, -0.08],
+          strokes: [
+            { pts: [[0, -0.08], [0.10, -0.34], [0.16, -0.49], [0.15, -0.16], [0.25, 0.00], [0.39, -0.12], [0.47, -0.49]] },
+            { pts: [[0.47, -0.49], [0.45, -0.16], [0.48, -0.01], [0.55, 0.00], [0.62, -0.08]] },
+          ],
+        },
+        x: {
+          w: 0.56, joinIn: true, joinOut: true, entry: [0, -0.08], exit: [0.56, -0.08],
+          strokes: [
+            { pts: [[0, -0.08], [0.12, -0.44], [0.24, -0.48], [0.34, -0.22], [0.42, -0.02], [0.56, -0.08]] },
+          ],
+          accents: [
+            { pts: [[0.44, -0.48], [0.26, -0.24], [0.10, -0.02]], wScale: 0.88 },
+          ],
+        },
+        H: {
+          w: 0.92, joinIn: false, joinOut: true, exit: [0.92, -0.08],
+          strokes: [
+            { pts: [[0.14, -1.10], [0.12, -0.56], [0.08, -0.02]] },
+            { pts: [[0.78, -1.10], [0.74, -0.56], [0.70, -0.06], [0.80, 0.00], [0.92, -0.08]] },
+          ],
+          accents: [{ pts: [[0.12, -0.56], [0.46, -0.58], [0.76, -0.54]], wScale: 0.88 }],
+        },
+        L: {
+          w: 0.78, joinIn: false, joinOut: true, exit: [0.78, -0.08],
+          strokes: [
+            { pts: [[0.44, -1.04], [0.28, -1.12], [0.20, -0.60], [0.12, -0.08], [0.28, 0.02], [0.56, -0.02], [0.78, -0.08]] },
+          ],
+        },
+        X: {
+          w: 0.86, joinIn: false, joinOut: true, exit: [0.86, -0.08],
+          strokes: [
+            { pts: [[0.10, -1.06], [0.40, -0.54], [0.70, -0.04], [0.86, -0.08]] },
+          ],
+          accents: [{ pts: [[0.76, -1.06], [0.44, -0.54], [0.10, -0.02]], wScale: 0.92 }],
+        },
+      };
+
+      // 将任意英文字符串编译为统一的连续手写笔画序列（含弧长、速度与飞白粗细信息）
+      function compileHandwriting(text) {
+        const clean = (text || 'Welcome Antigravity').trim() || 'Welcome Antigravity';
+        const SLANT = 0.145; // 统一约 8.2° Apple 手写优雅右倾
+        const applySlant = (x, y) => [x - y * SLANT, y];
+
+        let cursorX = 0;
+        const segments = []; // 每个 segment: { pts, wScale, kind: 'main'|'bridge'|'accent'|'dot', length }
+        let prevExit = null;
+        let prevJoinOut = false;
+        let pendingWordAccents = [];
+        let pendingSpace = false;
+
+        function flushWordAccents() {
+          for (const acc of pendingWordAccents) {
+            segments.push(acc);
+          }
+          pendingWordAccents = [];
+        }
+
+        for (let idx = 0; idx < clean.length; idx++) {
+          const ch = clean[idx];
+          if (ch === ' ') {
+            flushWordAccents();
+            pendingSpace = true;
+            continue;
+          }
+
+          const g = GLYPHS[ch] || GLYPHS[ch.toLowerCase()] || GLYPHS.e;
+
+          // 如果前面有空格，构造原视频同款的优美低垂上扬飞白连笔弧线
+          if (pendingSpace) {
+            const gap = 0.92;
+            if (prevExit && g.joinIn && g.entry) {
+              const sx = prevExit[0];
+              const sy = prevExit[1];
+              const ex = cursorX + gap + g.entry[0];
+              const ey = g.entry[1];
+              const bridgeCtrl = [
+                [sx, sy],
+                [lerp(sx, ex, 0.34), 0.11],
+                [lerp(sx, ex, 0.70), 0.06],
+                [ex, ey],
+              ];
+              const poly = buildSmoothPolyline(bridgeCtrl, 20).map(([x, y]) => applySlant(x, y));
+              segments.push({ pts: poly, wScale: 0.46, kind: 'bridge' });
+            }
+            cursorX += gap;
+            pendingSpace = false;
+          } else if (prevExit && prevJoinOut && g.joinIn && g.entry) {
+            // 同词相邻字母平滑对接（如 o -> m 顶部过渡，或 v -> i 中高过渡）
+            const sx = prevExit[0];
+            const sy = prevExit[1];
+            const ex = cursorX + g.entry[0];
+            const ey = g.entry[1];
+            if (Math.hypot(ex - sx, ey - sy) > 0.02) {
+              // 若前一字母为高位出笔（如 v），下一字母为 i/r/t 时留轻微优雅间隙并平缓斜接
+              const extraGap = sy < -0.20 && ey > -0.15 ? 0.10 : 0.0;
+              cursorX += extraGap;
+              const adjEx = cursorX + g.entry[0];
+              const bridgeCtrl = [
+                [sx, sy],
+                [lerp(sx, adjEx, 0.55), lerp(sy, ey, 0.50)],
+                [adjEx, ey],
+              ];
+              const poly = buildSmoothPolyline(bridgeCtrl, 8).map(([x, y]) => applySlant(x, y));
+              segments.push({ pts: poly, wScale: 0.72, kind: 'main' });
+            }
+          } else if (idx > 0 && !pendingSpace) {
+            // 非连笔大写（如 W -> e）留极自然字距
+            cursorX += 0.02;
+          }
+
+          // 编译主笔画
+          for (const st of g.strokes) {
+            const shifted = st.pts.map(([x, y]) => [cursorX + x, y]);
+            const poly = buildSmoothPolyline(shifted, 14).map(([x, y]) => applySlant(x, y));
+            segments.push({
+              pts: poly,
+              wScale: st.wScale || 1.0,
+              kind: 'main',
+            });
+          }
+
+          // 收集该字母的横杠/圆点点缀，待本词连笔写完后顺势点上（Apple Pencil 韵律感）
+          if (g.accents) {
+            for (const acc of g.accents) {
+              const shifted = acc.pts.map(([x, y]) => [cursorX + x, y]);
+              const poly = buildSmoothPolyline(shifted, acc.isDot ? 4 : 10).map(([x, y]) => applySlant(x, y));
+              pendingWordAccents.push({
+                pts: poly,
+                wScale: acc.wScale || 0.85,
+                kind: acc.isDot ? 'dot' : 'accent',
+              });
+            }
+          }
+
+          prevJoinOut = !!g.joinOut;
+          prevExit = g.exit ? [cursorX + g.exit[0], g.exit[1]] : null;
+          cursorX += g.w;
+        }
+        flushWordAccents();
+
+        // 计算全局包围盒以精确居中，并计算每段累计弧长与运笔时间权重
+        let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+        let totalTimeWeight = 0;
+
+        for (const seg of segments) {
+          let len = 0;
+          const cum = [0];
+          for (let i = 0; i < seg.pts.length; i++) {
+            const [x, y] = seg.pts[i];
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+            if (i > 0) {
+              const dx = x - seg.pts[i - 1][0];
+              const dy = y - seg.pts[i - 1][1];
+              len += Math.hypot(dx, dy);
+              cum.push(len);
+            }
+          }
+          seg.length = Math.max(len, 1e-4);
+          seg.cum = cum;
+
+          // 预计算每个采样点的 Apple Pencil 书法压感系数（下笔略厚、上挑轻盈、起收笔柔和收锋）
+          const nPts = seg.pts.length;
+          const rawPressures = new Array(nPts);
+          for (let i = 0; i < nPts; i++) {
+            const pPrev = seg.pts[Math.max(0, i - 1)];
+            const pNext = seg.pts[Math.min(nPts - 1, i + 1)];
+            const dx = pNext[0] - pPrev[0];
+            const dy = pNext[1] - pPrev[1];
+            const dl = Math.max(Math.hypot(dx, dy), 1e-4);
+            // 屏幕坐标系 y 向下为正：dy > 0 为下压运笔，dy < 0 为轻挑回笔
+            const downward = dy / dl;
+            const uPos = seg.cum[i] / seg.length;
+
+            // 起笔前 8% 与收笔后 10% 优雅收锋
+            const startTaper = smoothstep(invLerp(0.0, 0.08, uPos));
+            const endTaper = 1 - 0.20 * smoothstep(invLerp(0.90, 1.0, uPos));
+            const taper = lerp(0.80, 1.0, startTaper) * endTaper;
+
+            let pVal = 1.0;
+            if (seg.kind === 'dot') {
+              pVal = 1.12;
+            } else if (seg.kind === 'bridge') {
+              // 词间飞白弧线中段轻盈，两端收细
+              pVal = (0.86 + 0.14 * Math.sin(uPos * Math.PI)) * taper;
+            } else if (seg.kind === 'accent') {
+              pVal = (0.94 + 0.10 * Math.sin(uPos * Math.PI)) * taper;
+            } else {
+              // 主连笔：下笔饱满 (+22%)，上挑纤秀 (-20%)，保留清晰流体书法韵律
+              pVal = clamp(1.0 + 0.21 * downward, 0.76, 1.24) * taper;
+            }
+            rawPressures[i] = pVal;
+          }
+
+          // 滑动平均平滑压感曲线，确保笔锋过渡丝滑无阶跃
+          const smoothPressures = new Array(nPts);
+          for (let i = 0; i < nPts; i++) {
+            let sum = 0;
+            let wSum = 0;
+            for (let k = -3; k <= 3; k++) {
+              const j = clamp(i + k, 0, nPts - 1);
+              const w = 4 - Math.abs(k);
+              sum += rawPressures[j] * w;
+              wSum += w;
+            }
+            smoothPressures[i] = sum / wSum;
+          }
+          seg.pressures = smoothPressures;
+
+          // 飞白弧线与点睛横杠速度更轻快，主字母饱满有韵律
+          const speedFactor =
+            seg.kind === 'bridge' ? 1.55 :
+            seg.kind === 'accent' ? 1.85 :
+            seg.kind === 'dot' ? 0.55 : 1.0;
+          const pauseBefore =
+            seg.kind === 'accent' || seg.kind === 'dot' ? 0.14 : 0.0;
+
+          seg.tWeightStart = totalTimeWeight + pauseBefore;
+          const durWeight = (seg.kind === 'dot' ? 0.16 : seg.length / speedFactor);
+          seg.tWeightEnd = seg.tWeightStart + durWeight;
+          totalTimeWeight = seg.tWeightEnd;
+        }
+
+        // 归一化所有段的时间区间 [0, 1]
+        for (const seg of segments) {
+          seg.u0 = seg.tWeightStart / totalTimeWeight;
+          seg.u1 = seg.tWeightEnd / totalTimeWeight;
+        }
+
+        // 记录最后一个主连笔的真实收笔坐标与出锋切线，供幕间引渡流光无缝顺势甩出
+        let lastMainSeg = null;
+        for (let i = segments.length - 1; i >= 0; i--) {
+          if (segments[i].kind === 'main' && segments[i].pts.length >= 2) {
+            lastMainSeg = segments[i];
+            break;
+          }
+        }
+        if (!lastMainSeg && segments.length > 0) {
+          lastMainSeg = segments[segments.length - 1];
+        }
+        let tailPt = [maxX, 0];
+        let tailDir = [0.85, -0.52];
+        if (lastMainSeg && lastMainSeg.pts.length >= 2) {
+          const pts = lastMainSeg.pts;
+          const endP = pts[pts.length - 1];
+          const prevP = pts[Math.max(0, pts.length - 4)];
+          const tdx = endP[0] - prevP[0];
+          const tdy = endP[1] - prevP[1];
+          const tLen = Math.max(Math.hypot(tdx, tdy), 1e-4);
+          tailPt = [endP[0], endP[1]];
+          tailDir = [tdx / tLen, tdy / tLen];
+        }
+
+        return {
+          segments,
+          minX,
+          maxX,
+          minY,
+          maxY,
+          width: Math.max(maxX - minX, 0.1),
+          height: Math.max(maxY - minY, 0.1),
+          cx: (minX + maxX) * 0.5,
+          cy: (minY + maxY) * 0.5,
+          tailPt,
+          tailDir,
+        };
+      }
+
+      // =========================================================================
+      // 5. 官方 Google Antigravity 精准矢量路径与法向同心层几何引擎
+      //    原始官方坐标来源于 Wikimedia Commons / Google Antigravity Brand SVG:
+      //    M 89.6992 93.695
+      //    C 94.3659 97.195, 101.366 94.8617, 94.9492 88.445
+      //    C 75.6992 69.7783, 79.7825 18.445, 55.8659 18.445
+      //    C 31.9492 18.445, 36.0325 69.7783, 16.7825 88.445
+      //    C 9.78251 95.445, 17.3658 97.195, 22.0325 93.695
+      //    C 40.1159 81.445, 38.9492 59.8617, 55.8659 59.8617
+      //    C 72.7825 59.8617, 71.6159 81.445, 89.6992 93.695 Z
+      // =========================================================================
+      function evalCubicBezier(p0, p1, p2, p3, t) {
+        const mt = 1 - t;
+        const mt2 = mt * mt;
+        const t2 = t * t;
+        return [
+          mt2 * mt * p0[0] + 3 * mt2 * t * p1[0] + 3 * mt * t2 * p2[0] + t2 * t * p3[0],
+          mt2 * mt * p0[1] + 3 * mt2 * t * p1[1] + 3 * mt * t2 * p2[1] + t2 * t * p3[1],
+        ];
+      }
+
+      function buildAntigravityLogoGeometry() {
+        // 以严格验证零交叉的黄金星形核中心 (55.8659, 41.2) 归一化：
+        // 顶峰距离 22.76、下内拱距离 18.66（比例约 1.22:1），
+        // 保证 5 层等比例同心展开时 360° 零交叉、下内拱五道虹彩清晰分明不过曝，
+        // 同时穿屏放大时四边几乎同步越出视野，100% 保持官方 Google Antigravity 原形轮廓！
+        const cx = 55.8659;
+        const cy = 41.2;
+        const scale = 1 / 42.0;
+        const norm = (x, y) => [(x - cx) * scale, (y - cy) * scale];
+
+        const rawCurves = [
+          // 1. 顶点 -> 左脚外缘
+          [[55.8659, 18.445], [31.9492, 18.445], [36.0325, 69.7783], [16.7825, 88.445]],
+          // 2. 左脚圆润底端
+          [[16.7825, 88.445], [9.78251, 95.445], [17.3658, 97.195], [22.0325, 93.695]],
+          // 3. 左脚内缘 -> 中央内拱顶
+          [[22.0325, 93.695], [40.1159, 81.445], [38.9492, 59.8617], [55.8659, 59.8617]],
+          // 4. 中央内拱顶 -> 右脚内缘
+          [[55.8659, 59.8617], [72.7825, 59.8617], [71.6159, 81.445], [89.6992, 93.695]],
+          // 5. 右脚圆润底端
+          [[89.6992, 93.695], [94.3659, 97.195], [101.366, 94.8617], [94.9492, 88.445]],
+          // 6. 右脚外缘 -> 回到顶峰闭合
+          [[94.9492, 88.445], [75.6992, 69.7783], [79.7825, 18.445], [55.8659, 18.445]],
+        ];
+
+        const pts = [];
+        const samplesPerCurve = 44;
+        for (let c = 0; c < rawCurves.length; c++) {
+          const [p0, p1, p2, p3] = rawCurves[c].map(([x, y]) => norm(x, y));
+          const steps = samplesPerCurve;
+          for (let i = 0; i < steps; i++) {
+            pts.push(evalCubicBezier(p0, p1, p2, p3, i / steps));
+          }
+        }
+
+        // 计算精确的外法向量（用于无交叉同心层叠偏移）与累计弧长
+        const n = pts.length;
+        const normals = new Array(n);
+        const cum = new Array(n + 1);
+        cum[0] = 0;
+
+        // 先计算有向面积判断绕向（确定法向朝外）
+        let signedArea = 0;
+        for (let i = 0; i < n; i++) {
+          const a = pts[i];
+          const b = pts[(i + 1) % n];
+          signedArea += a[0] * b[1] - b[0] * a[1];
+          cum[i + 1] = cum[i] + Math.hypot(b[0] - a[0], b[1] - a[1]);
+        }
+        const outwardSign = signedArea > 0 ? 1 : -1;
+
+        for (let i = 0; i < n; i++) {
+          const prev = pts[(i - 1 + n) % n];
+          const next = pts[(i + 1) % n];
+          const tx = next[0] - prev[0];
+          const ty = next[1] - prev[1];
+          const len = Math.max(Math.hypot(tx, ty), 1e-6);
+          // 对 screen coords (y向下), 逆时针(signedArea<0)的外法向为 (ty, -tx)
+          const nx = (ty / len) * -outwardSign;
+          const ny = (-tx / len) * -outwardSign;
+          normals[i] = [nx, ny];
+        }
+
+        // 对法向量做轻量环形平滑，让脚部高曲率处外扩更丝滑圆润
+        const smoothNormals = new Array(n);
+        for (let i = 0; i < n; i++) {
+          let sx = 0, sy = 0;
+          for (let k = -2; k <= 2; k++) {
+            const w = k === 0 ? 3 : Math.abs(k) === 1 ? 2 : 1;
+            const nn = normals[(i + k + n) % n];
+            sx += nn[0] * w;
+            sy += nn[1] * w;
+          }
+          const l = Math.max(Math.hypot(sx, sy), 1e-6);
+          smoothNormals[i] = [sx / l, sy / l];
+        }
+
+        return {
+          pts,
+          normals: smoothNormals,
+          cum,
+          totalLength: cum[n],
+        };
+      }
+
+      const LOGO_GEO = buildAntigravityLogoGeometry();
+
+      // 获取第 k 层同心嵌套/外扩的 Antigravity 轮廓坐标
+      // 通过“同心缩放 + 沿法向平滑外扩 + 反重力微悬浮”确保 5 层轮廓绝不打架、层距如原生光学波纹！
+      function getLogoLayerPoints(cx, cy, baseRadius, scaleMul, normalOffsetRatio, liftPx) {
+        const { pts, normals } = LOGO_GEO;
+        const out = new Array(pts.length);
+        const r = baseRadius * scaleMul;
+        const nOff = baseRadius * normalOffsetRatio;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          const nv = normals[i];
+          out[i] = [
+            cx + p[0] * r + nv[0] * nOff,
+            cy + p[1] * r + nv[1] * nOff + liftPx,
+          ];
+        }
+        return out;
+      }
+
+      // 图标配色方案：默认 Google / Antigravity 官方四色霓虹（蓝、红、黄、绿 + 内核极光白）
+      const ICON_THEMES = {
+        google: {
+          label: '图标：官方四色',
+          // 流光一笔勾勒阶段的四色渐变
+          traceStops: [
+            { pos: 0.00, rgb: hexToRgb('#3186FF') },
+            { pos: 0.28, rgb: hexToRgb('#FC413D') },
+            { pos: 0.56, rgb: hexToRgb('#FBBC04') },
+            { pos: 0.82, rgb: hexToRgb('#00B95C') },
+            { pos: 1.00, rgb: hexToRgb('#749BFF') },
+          ],
+          // 5 层同心嵌套脉冲（严格等比例缩放，从最外层到最内核心层）
+          layers: [
+            { color: '#3186FF', core: '#D4E7FF', glow: '#3186FF', compactScale: 1.24, targetScale: 1.92, delay: 0.00, baseWidth: 5.0 },
+            { color: '#FC413D', core: '#FFD0CE', glow: '#FC413D', compactScale: 1.12, targetScale: 1.54, delay: 0.06, baseWidth: 4.6 },
+            { color: '#FBBC04', core: '#FFF4C2', glow: '#FFE432', compactScale: 1.00, targetScale: 1.24, delay: 0.12, baseWidth: 4.3 },
+            { color: '#00B95C', core: '#C8FBE3', glow: '#00B95C', compactScale: 0.89, targetScale: 0.99, delay: 0.18, baseWidth: 4.0 },
+            { color: '#CBEFFF', core: '#FFFFFF', glow: '#8BE7FF', compactScale: 0.78, targetScale: 0.78, delay: 0.24, baseWidth: 3.4 },
+          ],
+        },
+        apple: {
+          label: '图标：Apple 虹彩',
+          traceStops: TEXT_GRADIENT,
+          layers: [
+            { color: '#A5A8FF', core: '#E4E6FF', glow: '#9095FF', compactScale: 1.24, targetScale: 1.92, delay: 0.00, baseWidth: 5.0 },
+            { color: '#E997F5', core: '#FBE0FF', glow: '#E285F5', compactScale: 1.12, targetScale: 1.54, delay: 0.06, baseWidth: 4.6 },
+            { color: '#FFB899', core: '#FFE7DB', glow: '#FFA585', compactScale: 1.00, targetScale: 1.24, delay: 0.12, baseWidth: 4.3 },
+            { color: '#FFE599', core: '#FFF7D9', glow: '#FFE082', compactScale: 0.89, targetScale: 0.99, delay: 0.18, baseWidth: 4.0 },
+            { color: '#B7F4F0', core: '#FFFFFF', glow: '#98F0EB', compactScale: 0.78, targetScale: 0.78, delay: 0.24, baseWidth: 3.4 },
+          ],
+        },
+      };
+
+      // =========================================================================
+      // 6. Canvas 初始化与高 DPI 适配
+      // =========================================================================
+      const canvas = document.getElementById('stage');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      let compiledText = compileHandwriting(CONFIG.text);
+
+      let currentRenderTime = 0;
+      let canRender = false;
+
+      function resizeCanvas() {
+        const rect = canvas.getBoundingClientRect();
+        viewW = Math.max(1, Math.round(rect.width || window.innerWidth || document.documentElement.clientWidth || 1380));
+        viewH = Math.max(1, Math.round(rect.height || window.innerHeight || document.documentElement.clientHeight || 860));
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(1, Math.round(viewW * dpr));
+        canvas.height = Math.max(1, Math.round(viewH * dpr));
+        if (canRender) {
+          render(currentRenderTime);
+        }
+      }
+      resizeCanvas();
+      window.addEventListener('resize', resizeCanvas);
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(() => resizeCanvas());
+        ro.observe(document.getElementById('stage-wrap'));
+      }
+
+      // 绘制发光笔尖亮点（还原原视频手写和勾勒时的柔光星点）
+      function drawSparkTip(x, y, radius, alpha, tintRgb) {
+        if (alpha <= 0.01) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 广域星云柔晕
+        const g1 = ctx.createRadialGradient(x, y, 0, x, y, radius * 3.8);
+        g1.addColorStop(0.0, `rgba(255, 255, 255, ${0.75 * alpha})`);
+        g1.addColorStop(0.22, rgbStr(tintRgb, 0.45 * alpha));
+        g1.addColorStop(0.55, rgbStr(tintRgb, 0.12 * alpha));
+        g1.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g1;
+        ctx.beginPath();
+        ctx.arc(x, y, radius * 3.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 炽亮核心点
+        const g2 = ctx.createRadialGradient(x, y, 0, x, y, radius * 0.95);
+        g2.addColorStop(0.0, `rgba(255, 255, 255, ${0.98 * alpha})`);
+        g2.addColorStop(0.5, `rgba(255, 255, 255, ${0.55 * alpha})`);
+        g2.addColorStop(1.0, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = g2;
+        ctx.beginPath();
+        ctx.arc(x, y, radius * 0.95, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      // 构建横向虹彩渐变（用于手写体多层发光描边）
+      function createHorizontalGradient(x0, x1, stops, alpha = 1) {
+        const grad = ctx.createLinearGradient(x0, 0, x1, 0);
+        for (const s of stops) {
+          grad.addColorStop(s.pos, rgbStr(s.rgb, alpha));
+        }
+        return grad;
+      }
+
+      // 沿折线截取进度 [0, progress] 的子折线、压感数组并返回末端点坐标
+      function slicePolyline(pts, cum, totalLen, progress, pressures) {
+        if (progress <= 0 || pts.length === 0) return { sub: [], subPressures: [], tip: null };
+        if (progress >= 1) {
+          return {
+            sub: pts,
+            subPressures: pressures || pts.map(() => 1.0),
+            tip: pts[pts.length - 1],
+          };
+        }
+        const target = totalLen * progress;
+        const sub = [pts[0]];
+        const subPressures = [pressures ? pressures[0] : 1.0];
+        for (let i = 1; i < pts.length; i++) {
+          if (cum[i] < target) {
+            sub.push(pts[i]);
+            subPressures.push(pressures ? pressures[i] : 1.0);
+          } else {
+            const segLen = Math.max(cum[i] - cum[i - 1], 1e-6);
+            const f = (target - cum[i - 1]) / segLen;
+            const tip = [
+              lerp(pts[i - 1][0], pts[i][0], f),
+              lerp(pts[i - 1][1], pts[i][1], f),
+            ];
+            const tipP = pressures ? lerp(pressures[i - 1], pressures[i], f) : 1.0;
+            sub.push(tip);
+            subPressures.push(tipP);
+            return { sub, subPressures, tip };
+          }
+        }
+        return { sub, subPressures, tip: sub[sub.length - 1] };
+      }
+
+      // 变宽笔锋绘制：将压感接近的连续微段合并为平滑子路径，兼顾 Apple Pencil 书法压感与 60fps 高帧率
+      function strokeVariableWidthPolyline(pts, pressures, baseWidth) {
+        const n = pts.length;
+        if (n < 2) return;
+        if (!pressures || pressures.length !== n) {
+          ctx.lineWidth = Math.max(1, baseWidth);
+          ctx.beginPath();
+          ctx.moveTo(pts[0][0], pts[0][1]);
+          for (let i = 1; i < n; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+          ctx.stroke();
+          return;
+        }
+
+        let start = 0;
+        while (start < n - 1) {
+          const refP = (pressures[start] + pressures[start + 1]) * 0.5;
+          let end = start + 1;
+          let sumP = refP;
+          let cnt = 1;
+
+          // 将压感差在 4.2% 以内的相邻段合并成同一路径，避免细碎 stroke 调用与接缝
+          while (end < n - 1) {
+            const nextMidP = (pressures[end] + pressures[end + 1]) * 0.5;
+            if (Math.abs(nextMidP - refP) > 0.042) break;
+            sumP += nextMidP;
+            cnt++;
+            end++;
+          }
+
+          ctx.lineWidth = Math.max(0.95, baseWidth * (sumP / cnt));
+          ctx.beginPath();
+          ctx.moveTo(pts[start][0], pts[start][1]);
+          for (let k = start + 1; k <= end; k++) {
+            ctx.lineTo(pts[k][0], pts[k][1]);
+          }
+          ctx.stroke();
+          start = end;
+        }
+      }
+
+      // 统一计算第一幕手写布局与收笔坐标（供第一幕与幕间流光严格对齐）
+      function getHandwritingLayout(retreatScale = 1.0) {
+        const targetW = viewW * 0.68;
+        const targetH = viewH * 0.24;
+        const unitScale = Math.min(targetW / compiledText.width, targetH / compiledText.height) * retreatScale;
+        const baseStroke = clamp(unitScale * 0.068, 2.8, 7.6);
+        const ox = viewW * 0.5 - compiledText.cx * unitScale;
+        const oy = viewH * 0.51 - compiledText.cy * unitScale;
+        const gradX0 = ox + compiledText.minX * unitScale;
+        const gradX1 = ox + compiledText.maxX * unitScale;
+        const tailScreen = [
+          ox + compiledText.tailPt[0] * unitScale,
+          oy + compiledText.tailPt[1] * unitScale,
+        ];
+        return { unitScale, baseStroke, ox, oy, gradX0, gradX1, tailScreen, tailDir: compiledText.tailDir };
+      }
+
+      // 统一计算第二幕官方 Antigravity 图标缩放中心与基础半径（配合 cy=41.2 黄金零交叉中心实现完美视觉居中）
+      function getLogoAnchor() {
+        const baseRadius = Math.min(viewW, viewH) * 0.158;
+        const cx = viewW * 0.5;
+        const cy = viewH * 0.50 - baseRadius * 0.58;
+        return { cx, cy, baseRadius };
+      }
+
+      // =========================================================================
+      // 7. 第一幕渲染：Apple 风格连续霓虹手写体（0.35s – 6.85s）
+      // =========================================================================
+      function renderHandwritingAct(t) {
+        const writeStart = 0.35;
+        const writeEnd = 5.65;
+        const holdEnd = 6.20;
+        const fadeEnd = 6.85;
+
+        if (t < writeStart || t > fadeEnd) return;
+
+        // 整体透明度（微柔入场 + 优雅淡出）
+        const fadeIn = smoothstep(invLerp(writeStart, writeStart + 0.14, t));
+        const fadeOut = 1 - easeInOutCubic(invLerp(holdEnd, fadeEnd, t));
+        const masterAlpha = fadeIn * fadeOut;
+        if (masterAlpha <= 0.004) return;
+
+        // 微微柔和的呼吸缩放（定格到淡出时轻微退隐，营造纵深感）
+        const retreatScale = lerp(1.0, 0.975, easeInOutCubic(invLerp(holdEnd, fadeEnd, t)));
+        const { unitScale, baseStroke, ox, oy, gradX0, gradX1 } = getHandwritingLayout(retreatScale);
+
+        // 计算全局书写进度（略微非线性，开头柔和舒展、中段流畅、收尾优雅缓刹）
+        const rawWriteU = invLerp(writeStart, writeEnd, t);
+        const writeU = lerp(rawWriteU, easeInOutCubic(rawWriteU), 0.22);
+
+        // 收集当前可见的笔画路径，同时定位当前发光笔尖
+        const drawList = [];
+        let activeTip = null;
+        let tipAlpha = 0;
+
+        for (const seg of compiledText.segments) {
+          if (writeU <= seg.u0) continue;
+          const localRaw = invLerp(seg.u0, seg.u1, writeU);
+          // 单段局部轻微缓动，让横杠/飞白起止更灵动
+          const localP = seg.kind === 'bridge' ? easeInOutCubic(localRaw) : localRaw;
+          const { sub, subPressures, tip } = slicePolyline(seg.pts, seg.cum, seg.length, localP, seg.pressures);
+          if (sub.length < 2) continue;
+
+          const screenPts = sub.map(([x, y]) => [ox + x * unitScale, oy + y * unitScale]);
+          drawList.push({ pts: screenPts, pressures: subPressures, wScale: seg.wScale, kind: seg.kind });
+
+          if (localRaw < 1.0 && tip) {
+            activeTip = [ox + tip[0] * unitScale, oy + tip[1] * unitScale];
+            tipAlpha = 1.0;
+          }
+        }
+
+        // 写完后在末尾短暂保留并柔和消散笔尖星光
+        if (!activeTip && writeU >= 1.0 && drawList.length > 0) {
+          const lastSeg = drawList[drawList.length - 1];
+          activeTip = lastSeg.pts[lastSeg.pts.length - 1];
+          tipAlpha = 1 - easeOutCubic(invLerp(writeEnd, writeEnd + 0.48, t));
+        }
+
+        if (drawList.length === 0) return;
+
+        // 4 通道 Apple 级霓虹发光渲染（宽晕 -> 中晕 -> 变宽书法霓虹主体 -> 变宽亮白灯丝核心）
+        const passes = [
+          { blur: baseStroke * 5.2, widthMul: 2.35, alpha: 0.23 * masterAlpha, isCore: false, variable: false },
+          { blur: baseStroke * 2.1, widthMul: 1.38, alpha: 0.54 * masterAlpha, isCore: false, variable: false },
+          { blur: baseStroke * 0.52, widthMul: 1.00, alpha: 0.96 * masterAlpha, isCore: false, variable: true },
+          { blur: 0, widthMul: 0.35, alpha: 0.80 * masterAlpha, isCore: true, variable: true },
+        ];
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        const neonGrad = createHorizontalGradient(gradX0, gradX1, TEXT_GRADIENT, 1);
+
+        for (const pass of passes) {
+          ctx.save();
+          ctx.globalAlpha = pass.alpha;
+          if (pass.isCore) {
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.shadowBlur = 0;
+            ctx.shadowColor = 'transparent';
+          } else {
+            ctx.strokeStyle = neonGrad;
+            ctx.shadowBlur = pass.blur;
+            // 取柔和中间色调作为统一柔光扩散底色，配合多遍叠光还原通透辉光
+            ctx.shadowColor = 'rgba(182, 165, 255, 0.78)';
+          }
+
+          for (const item of drawList) {
+            const itemBaseW = baseStroke * item.wScale * pass.widthMul;
+            if (pass.variable) {
+              strokeVariableWidthPolyline(item.pts, item.pressures, itemBaseW);
+            } else {
+              ctx.lineWidth = Math.max(1, itemBaseW);
+              ctx.beginPath();
+              ctx.moveTo(item.pts[0][0], item.pts[0][1]);
+              for (let i = 1; i < item.pts.length; i++) {
+                ctx.lineTo(item.pts[i][0], item.pts[i][1]);
+              }
+              ctx.stroke();
+            }
+          }
+          ctx.restore();
+        }
+        ctx.restore();
+
+        // 绘制笔尖柔光星点
+        if (activeTip && tipAlpha > 0.01) {
+          const colorPos = clamp((activeTip[0] - gradX0) / Math.max(gradX1 - gradX0, 1), 0, 1);
+          const tipRgb = samplePalette(TEXT_GRADIENT, colorPos);
+          drawSparkTip(activeTip[0], activeTip[1], baseStroke * 1.45, tipAlpha * masterAlpha, tipRgb);
+        }
+      }
+
+      // =========================================================================
+      // 8. 幕间流光引渡弧（6.22s – 6.88s，从手写最后一笔真实笔尾顺势甩向 A 字拱峰）
+      // =========================================================================
+      function renderTransitionRibbon(t) {
+        const start = 6.22;
+        const end = 6.88;
+        if (t < start || t > end) return;
+
+        const u = invLerp(start, end, t);
+        const { cx, cy, baseRadius: logoRadius } = getLogoAnchor();
+        // 精准落到官方 Antigravity 图标的拱峰起点
+        const topPt = [
+          cx + LOGO_GEO.pts[0][0] * logoRadius,
+          cy + LOGO_GEO.pts[0][1] * logoRadius,
+        ];
+
+        // 动态读取第一幕手写文案最后主笔画的真实出锋终点与切线方向，自定义任何文案也能严丝合缝
+        const retreatAtStart = lerp(1.0, 0.975, easeInOutCubic(invLerp(6.20, 6.85, start)));
+        const hw = getHandwritingLayout(retreatAtStart);
+        const startPt = hw.tailScreen;
+        const dir = hw.tailDir;
+
+        // 顺着末笔切线舒展甩出，再优雅上扬弧旋汇入 A 字顶峰
+        const sweepDist = clamp(Math.hypot(topPt[0] - startPt[0], topPt[1] - startPt[1]) * 0.28, 36, viewW * 0.14);
+        const p1 = [
+          startPt[0] + dir[0] * sweepDist,
+          Math.min(startPt[1] + dir[1] * sweepDist, startPt[1] - viewH * 0.03),
+        ];
+        const apexY = Math.min(topPt[1] - viewH * 0.075, p1[1] - viewH * 0.05);
+        const p2 = [
+          lerp(p1[0], topPt[0], 0.56),
+          apexY,
+        ];
+
+        const ctrl = [startPt, p1, p2, topPt];
+        const poly = buildSmoothPolyline(ctrl, 26);
+        const cum = [0];
+        for (let i = 1; i < poly.length; i++) {
+          cum.push(cum[i - 1] + Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]));
+        }
+        const total = Math.max(cum[cum.length - 1], 1e-4);
+
+        // 彗星式拖尾流光：头部先到达图标顶点，尾部迅速收敛消隐
+        const headP = easeInOutCubic(invLerp(0.0, 0.86, u));
+        const tailP = easeInCubic(invLerp(0.16, 1.0, u));
+        if (headP <= tailP) return;
+
+        const sub = [];
+        for (let i = 0; i < poly.length; i++) {
+          const frac = cum[i] / total;
+          if (frac >= tailP && frac <= headP) sub.push(poly[i]);
+        }
+        if (sub.length < 2) return;
+
+        const alpha = smoothstep(invLerp(0, 0.18, u)) * (1 - smoothstep(invLerp(0.75, 1, u)));
+        const theme = ICON_THEMES[CONFIG.iconTheme];
+        const headPt = sub[sub.length - 1];
+        const tailPt = sub[0];
+
+        // 起点颜色承接手写尾端的柔和薄荷青，渐过渡至第二幕主色调与白炽笔尖
+        const tailColorRgb = samplePalette(TEXT_GRADIENT, 0.92);
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.globalCompositeOperation = 'lighter';
+        const grad = ctx.createLinearGradient(tailPt[0], tailPt[1], headPt[0], headPt[1]);
+        grad.addColorStop(0.0, rgbStr(tailColorRgb, 0));
+        grad.addColorStop(0.45, rgbStr(tailColorRgb, 0.58 * alpha));
+        grad.addColorStop(0.76, rgbStr(theme.traceStops[0].rgb, 0.78 * alpha));
+        grad.addColorStop(1.0, `rgba(255, 255, 255, ${0.95 * alpha})`);
+
+        const ribbonScale = clamp(logoRadius / 130, 0.65, 1.45);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 3.2 * ribbonScale;
+        ctx.shadowColor = rgbStr(theme.traceStops[0].rgb, 0.85);
+        ctx.shadowBlur = 16 * ribbonScale;
+        ctx.beginPath();
+        ctx.moveTo(sub[0][0], sub[0][1]);
+        for (let i = 1; i < sub.length; i++) ctx.lineTo(sub[i][0], sub[i][1]);
+        ctx.stroke();
+        ctx.restore();
+
+        drawSparkTip(headPt[0], headPt[1], 5.5 * ribbonScale, alpha, theme.traceStops[0].rgb);
+      }
+
+      // =========================================================================
+      // 9. 第二幕渲染：官方 Antigravity 图标流光勾勒 + 零交叉同心展开 + 穿屏放大（6.72s – 11.20s）
+      // =========================================================================
+      function strokeClosedPolyline(pts) {
+        ctx.beginPath();
+        ctx.moveTo(pts[0][0], pts[0][1]);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i][0], pts[i][1]);
+        }
+        ctx.closePath();
+        ctx.stroke();
+      }
+
+      function renderAntigravityAct(t) {
+        const traceStart = 6.72;
+        const traceEnd = 7.78;
+        const burstStart = 7.76;
+        const flyStartBase = 9.02;
+        const fadeEnd = CONFIG.totalDuration;
+
+        if (t < traceStart || t > fadeEnd) return;
+
+        const { cx, cy: baseAnchorCy, baseRadius } = getLogoAnchor();
+        // 穿屏阶段将视觉缩放重心柔和滑回画面正心，令五层框四边匀称对称越出视野
+        const centerShiftU = smoothstep(invLerp(flyStartBase, flyStartBase + 1.05, t));
+        const cy = lerp(baseAnchorCy, viewH * 0.50, centerShiftU);
+        const theme = ICON_THEMES[CONFIG.iconTheme];
+
+        // ---------------------------------------------------------------------
+        // 阶段 A：单条流光一笔勾勒官方 Antigravity 精确轮廓（6.72s – 7.98s）
+        // ---------------------------------------------------------------------
+        if (t <= traceEnd + 0.28) {
+          const rawU = invLerp(traceStart, traceEnd, t);
+          // 起笔舒展，临近闭合略微提速聚集能量（Anticipation & Commitment）
+          const traceP = easeInOutCubic(rawU);
+          // 闭合瞬间无缝交棒给 5 层霓虹绽放
+          const handoffAlpha = 1 - smoothstep(invLerp(traceEnd, traceEnd + 0.24, t));
+          const enterAlpha = smoothstep(invLerp(traceStart, traceStart + 0.10, t));
+          const alpha = enterAlpha * handoffAlpha;
+
+          // 闭合前 120ms 轻微蓄力微缩（0.968），增加绽放时的冲击力
+          const anticipateScale =
+            t > traceEnd - 0.12
+              ? lerp(1.0, 0.968, smoothstep(invLerp(traceEnd - 0.12, traceEnd, t)))
+              : 1.0;
+
+          const pts = getLogoLayerPoints(cx, baseAnchorCy, baseRadius, anticipateScale, 0, 0);
+          // 构建闭合路径累计弧长
+          const totalLen = LOGO_GEO.totalLength;
+          const targetLen = totalLen * traceP;
+
+          const sub = [pts[0]];
+          let tip = pts[0];
+          const n = pts.length;
+          for (let i = 1; i <= n; i++) {
+            const pCur = pts[i % n];
+            const pPrev = pts[i - 1];
+            if (LOGO_GEO.cum[i] <= targetLen) {
+              sub.push(pCur);
+              tip = pCur;
+            } else {
+              const segLen = Math.max(LOGO_GEO.cum[i] - LOGO_GEO.cum[i - 1], 1e-6);
+              const f = clamp((targetLen - LOGO_GEO.cum[i - 1]) / segLen, 0, 1);
+              tip = [lerp(pPrev[0], pCur[0], f), lerp(pPrev[1], pCur[1], f)];
+              sub.push(tip);
+              break;
+            }
+          }
+
+          if (sub.length >= 2 && alpha > 0.005) {
+            const strokeW = clamp(baseRadius * 0.036, 3.6, 6.2);
+            // 沿对角线铺设流光渐变
+            const grad = ctx.createLinearGradient(
+              cx - baseRadius, baseAnchorCy - baseRadius,
+              cx + baseRadius, baseAnchorCy + baseRadius
+            );
+            for (const s of theme.traceStops) {
+              grad.addColorStop(s.pos, rgbStr(s.rgb, 1));
+            }
+
+            ctx.save();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            // 广域氛围光
+            ctx.globalAlpha = 0.34 * alpha;
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = strokeW * 2.6;
+            ctx.shadowColor = rgbStr(theme.traceStops[0].rgb, 0.9);
+            ctx.shadowBlur = strokeW * 5.2;
+            ctx.beginPath();
+            ctx.moveTo(sub[0][0], sub[0][1]);
+            for (let i = 1; i < sub.length; i++) ctx.lineTo(sub[i][0], sub[i][1]);
+            ctx.stroke();
+
+            // 霓虹主体
+            ctx.globalAlpha = 0.96 * alpha;
+            ctx.lineWidth = strokeW;
+            ctx.shadowBlur = strokeW * 1.8;
+            ctx.stroke();
+
+            // 炽亮白芯
+            ctx.globalAlpha = 0.85 * alpha;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = strokeW * 0.36;
+            ctx.shadowBlur = 0;
+            ctx.stroke();
+            ctx.restore();
+
+            // 随动笔尖星芒
+            const tipRgb = samplePalette(theme.traceStops, traceP);
+            drawSparkTip(tip[0], tip[1], strokeW * 1.45, alpha, tipRgb);
+          }
+        }
+
+        // ---------------------------------------------------------------------
+        // 阶段 B + C：5 层同心展开（7.76s – 9.05s） -> 逐层透视放大冲出窗口外（9.02s – 11.20s）
+        // ---------------------------------------------------------------------
+        if (t >= burstStart) {
+          // 配合 cy=41.2 新零交叉中心（上下内拱距离均约 0.44+，左右内壁约 0.38），四边几乎同步越出视野
+          const exitScaleY = (viewH * 0.60) / Math.max(baseRadius * 0.40, 1);
+          const exitScaleX = (viewW * 0.60) / Math.max(baseRadius * 0.38, 1);
+          const fullExitScale = Math.max(exitScaleX, exitScaleY, 10.8);
+
+          // 全局轻微的“反重力”向上悬浮漂移；进入穿越放大阶段后柔和回中，让镜头稳稳穿过拱心
+          const liftInU = invLerp(burstStart, flyStartBase, t);
+          const liftReturnU = smoothstep(invLerp(flyStartBase, flyStartBase + 0.95, t));
+          const antiGravityLift =
+            -Math.min(16, Math.max(7, baseRadius * 0.095)) * easeOutCubic(liftInU) * (1 - liftReturnU);
+
+          // 闭合瞬间的中心能量微闪（采用 screen 抗过曝混合，仅一次柔和单闪）
+          const flashU = invLerp(burstStart, burstStart + 0.55, t);
+          if (flashU < 1) {
+            const flashAlpha = Math.sin(flashU * Math.PI) * 0.24;
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            const flashInner = hexToRgb(theme.layers[0].glow);
+            const flashMid = hexToRgb(theme.layers[1].glow);
+            const fg = ctx.createRadialGradient(cx, cy + antiGravityLift, 0, cx, cy + antiGravityLift, baseRadius * 1.8);
+            fg.addColorStop(0, rgbStr(flashInner, flashAlpha));
+            fg.addColorStop(0.5, rgbStr(flashMid, flashAlpha * 0.35));
+            fg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = fg;
+            ctx.beginPath();
+            ctx.arc(cx, cy + antiGravityLift, baseRadius * 1.8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+
+          // 从最外层向最内层依次渲染 5 层嵌套 Antigravity 轮廓
+          const scaleFactor = clamp(baseRadius / 130, 0.72, 1.35);
+
+          for (let i = 0; i < theme.layers.length; i++) {
+            const layer = theme.layers[i];
+            const lt = t - (burstStart + layer.delay);
+            if (lt < 0) continue;
+
+            // 入场显形
+            const layerIn = smoothstep(invLerp(0, 0.18, lt));
+
+            // 第一段紧密绽放（0 -> 0.56s）
+            const clusterP = easeOutBackSoft(invLerp(0, 0.56, lt), 0.72);
+            // 第二段舒展定格到同心 5 层构图（0.44s -> 1.32s）
+            const rippleP = easeOutQuart(invLerp(0.44, 1.32, lt));
+
+            const compactScale = lerp(0.968, layer.compactScale, clusterP);
+            const holdScale = lerp(compactScale, layer.targetScale, rippleP);
+
+            // 第三段：由外向内逐层接力放大冲出窗口外（指数透视缩放 = 摄像机匀速推进穿越拱门的物理观感）
+            const layerFlyStart = flyStartBase + i * 0.17;
+            const layerFlyDur = 1.12 + i * 0.04;
+            const flyU = invLerp(layerFlyStart, layerFlyStart + layerFlyDur, t);
+            if (flyU >= 1.0) continue;
+
+            // 指数透视加速：起步极其顺滑，中段大气推进，末段极速掠出屏幕四边
+            const zoomCurve = Math.pow(flyU, 2.25);
+            const targetExit = fullExitScale * (1.06 + (theme.layers.length - 1 - i) * 0.04);
+            const finalScale = flyU > 0
+              ? holdScale * Math.pow(targetExit / Math.max(holdScale, 0.2), zoomCurve)
+              : holdScale;
+
+            // 外层微微多飘升一点；冲屏阶段平滑归中
+            const layerLift = antiGravityLift * (1.15 - i * 0.08) * (1 - smoothstep(invLerp(0.0, 0.45, flyU)));
+
+            // 使用经几何校验零交叉的黄金星形中心同心缩放，100% 忠于官方弧度且上下拱五彩清晰分离
+            const pts = getLogoLayerPoints(cx, cy, baseRadius, finalScale, 0, layerLift);
+
+            // 越过屏幕四边前的最后 24% 平滑柔淡，避免窗口边缘残留刺眼硬切
+            const flyFadeOut = 1 - smoothstep(invLerp(0.76, 1.0, flyU));
+            const alpha = layerIn * flyFadeOut;
+            if (alpha <= 0.004) continue;
+
+            // 近景透视线宽微膨胀：越逼近镜头灯管越有纵深体量感，静止态线条保持精致通透不粘连
+            const perspectiveWidthBoost = 1 + 1.32 * Math.pow(flyU, 1.55);
+            const lineW = layer.baseWidth * 0.90 * scaleFactor * lerp(0.92, 1.06, rippleP) * perspectiveWidthBoost;
+
+            ctx.save();
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            // 抗过曝柔光氛围晕：采用 screen 滤色柔和叠加，彻底杜绝窄间距区域死白爆光
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            ctx.globalAlpha = 0.24 * alpha;
+            ctx.strokeStyle = layer.glow;
+            ctx.lineWidth = lineW * 2.15;
+            ctx.shadowColor = layer.glow;
+            ctx.shadowBlur = Math.min(lineW * 3.4, 38);
+            strokeClosedPolyline(pts);
+            ctx.restore();
+
+            // 清晰高饱和霓虹主体（保持清晰色相分界）
+            ctx.save();
+            ctx.globalAlpha = 0.95 * alpha;
+            ctx.strokeStyle = layer.color;
+            ctx.lineWidth = lineW;
+            ctx.shadowColor = layer.glow;
+            ctx.shadowBlur = Math.min(lineW * 1.45, 22);
+            strokeClosedPolyline(pts);
+            ctx.restore();
+
+            // 内芯亮色灯丝（精致玻璃管高光，不冲淡虹彩层次）
+            ctx.save();
+            ctx.globalAlpha = 0.80 * alpha;
+            ctx.strokeStyle = layer.core;
+            ctx.lineWidth = Math.max(1.05, lineW * 0.30);
+            ctx.shadowBlur = 0;
+            strokeClosedPolyline(pts);
+            ctx.restore();
+
+            ctx.restore();
+          }
+        }
+      }
+
+      // =========================================================================
+      // 10. 确定性单帧渲染入口 render(t) + 减弱动态支持
+      // =========================================================================
+      function renderReducedMotionFrame() {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, viewW, viewH);
+        // 减弱动态偏好下：静态温和展示完整官方四色 Antigravity 图标
+        renderAntigravityAct(8.85);
+        ctx.restore();
+      }
+
+      function render(t) {
+        currentRenderTime = t;
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // 纯黑极简幕布
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // 第一幕：Apple 风格一笔画霓虹手写
+        renderHandwritingAct(t);
+
+        // 幕间流光引渡
+        renderTransitionRibbon(t);
+
+        // 第二幕：官方 Antigravity 图标流光勾勒 + 四色多层同心扩散
+        renderAntigravityAct(t);
+
+        ctx.restore();
+      }
+
+      // =========================================================================
+      // 11. 主播放循环与启动器联动状态机
+      // =========================================================================
+      let elapsed = 0;
+      let isPlaying = true;
+      let lastTs = null;
+      let loopPauseTimer = 0;
+
+      const btnPlayPause = document.getElementById('btn-play-pause');
+      const btnReplay = document.getElementById('btn-replay');
+      const btnSpeed = document.getElementById('btn-speed');
+      const btnTheme = document.getElementById('btn-theme');
+      const btnFullscreen = document.getElementById('btn-fullscreen');
+      const inputText = document.getElementById('input-text');
+      const timeReadout = document.getElementById('time-readout');
+
+      const SPEED_PRESETS = [1.0, 1.3, 1.5, 1.8, 2.0];
+      function formatSpeedLabel(s) {
+        return `倍速：${Number(s).toFixed(1)}x`;
+      }
+
+      inputText.value = CONFIG.text;
+      btnTheme.textContent = ICON_THEMES[CONFIG.iconTheme].label;
+      if (btnSpeed) btnSpeed.textContent = formatSpeedLabel(CONFIG.playbackSpeed);
+
+      function updateReadout(t) {
+        if (!timeReadout) return;
+        const clamped = clamp(t, 0, CONFIG.totalDuration);
+        const realCur = clamped / CONFIG.playbackSpeed;
+        const realTotal = CONFIG.totalDuration / CONFIG.playbackSpeed;
+        timeReadout.textContent = `${realCur.toFixed(1)}s / ${realTotal.toFixed(1)}s`;
+      }
+
+      canRender = true;
+
+      // 如果通过 ?t=xxx 指定静态截帧时间（供自动化视觉验证使用）
+      if (staticTimeParam !== null && !Number.isNaN(staticTimeParam)) {
+        isPlaying = false;
+        currentRenderTime = staticTimeParam;
+        resizeCanvas();
+        render(staticTimeParam);
+        updateReadout(staticTimeParam);
+        document.body.classList.remove('hud-visible');
+        requestAnimationFrame(() => {
+          resizeCanvas();
+          render(staticTimeParam);
+        });
+        return;
+      }
+
+      function tick(ts) {
+        if (lastTs === null) {
+          lastTs = ts;
+          // 首帧黑幕渲染完毕，通知 Windows 启动器切入显示（零白屏关键！）
+          if (!sentReady) {
+            sentReady = true;
+            render(0);
+            sendLauncherSignal('ready');
+          }
+        }
+
+        const dt = Math.min((ts - lastTs) / 1000, 0.05);
+        lastTs = ts;
+
+        if (reducedMotionQuery.matches && !isLauncherMode) {
+          renderReducedMotionFrame();
+          updateReadout(CONFIG.totalDuration);
+          requestAnimationFrame(tick);
+          return;
+        }
+
+        if (isPlaying) {
+          if (elapsed < CONFIG.totalDuration) {
+            // 启动器模式下若开启了系统减弱动态，自动快速柔和过渡并在 2.2s 完成
+            const speed = (reducedMotionQuery.matches && isLauncherMode) ? 4.2 : CONFIG.playbackSpeed;
+            elapsed += dt * speed;
+
+            // 启动器联动：在图标绽放前夕后台提前唤起真正的 Antigravity.exe
+            if (isLauncherMode && !sentLaunch && elapsed >= CONFIG.launchTriggerTime) {
+              sentLaunch = true;
+              sendLauncherSignal('launch');
+            }
+
+            // 当最后一道内层虹彩框放大即将冲出窗口边界时，触发宿主窗口丝滑渐隐，自然迎出底层客户端
+            if (isLauncherMode && !sentReveal && elapsed >= CONFIG.revealTriggerTime) {
+              sentReveal = true;
+              sendLauncherSignal('reveal');
+            }
+
+            if (elapsed >= CONFIG.totalDuration) {
+              elapsed = CONFIG.totalDuration;
+              if (isLauncherMode && !sentDone) {
+                sentDone = true;
+                sendLauncherSignal('done');
+              }
+            }
+          } else if (!isLauncherMode && CONFIG.autoLoopInPreview) {
+            loopPauseTimer += dt;
+            if (loopPauseTimer >= CONFIG.previewLoopPause) {
+              loopPauseTimer = 0;
+              elapsed = 0;
+            }
+          }
+        }
+
+        render(elapsed);
+        updateReadout(elapsed);
+        requestAnimationFrame(tick);
+      }
+
+      // 交互控件（预览模式）
+      btnPlayPause.addEventListener('click', () => {
+        isPlaying = !isPlaying;
+        btnPlayPause.textContent = isPlaying ? '暂停' : '继续';
+        if (isPlaying && elapsed >= CONFIG.totalDuration) {
+          elapsed = 0;
+        }
+      });
+
+      btnReplay.addEventListener('click', () => {
+        elapsed = 0;
+        loopPauseTimer = 0;
+        isPlaying = true;
+        btnPlayPause.textContent = '暂停';
+      });
+
+      btnTheme.addEventListener('click', () => {
+        CONFIG.iconTheme = CONFIG.iconTheme === 'google' ? 'apple' : 'google';
+        btnTheme.textContent = ICON_THEMES[CONFIG.iconTheme].label;
+      });
+
+      if (btnSpeed) {
+        btnSpeed.addEventListener('click', () => {
+          let nextIdx = SPEED_PRESETS.findIndex((s) => s > CONFIG.playbackSpeed + 0.01);
+          if (nextIdx < 0) nextIdx = 0;
+          CONFIG.playbackSpeed = SPEED_PRESETS[nextIdx];
+          btnSpeed.textContent = formatSpeedLabel(CONFIG.playbackSpeed);
+          updateReadout(elapsed);
+        });
+      }
+
+      inputText.addEventListener('change', () => {
+        const val = inputText.value.trim();
+        if (val) {
+          CONFIG.text = val;
+          compiledText = compileHandwriting(CONFIG.text);
+          elapsed = 0;
+          isPlaying = true;
+          btnPlayPause.textContent = '暂停';
+        }
+      });
+
+      btnFullscreen.addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      });
+
+      // 启动器模式下按 Esc / 空格 / 双击可瞬间跳过并立即打开 Antigravity
+      window.addEventListener('keydown', (e) => {
+        if (isLauncherMode && (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter')) {
+          if (!sentLaunch) {
+            sentLaunch = true;
+            sendLauncherSignal('launch');
+          }
+          if (!sentDone) {
+            sentDone = true;
+            sendLauncherSignal('done');
+          }
+        } else if (!isLauncherMode && e.key === ' ' && document.activeElement !== inputText) {
+          e.preventDefault();
+          btnPlayPause.click();
+        }
+      });
+
+      if (isLauncherMode) {
+        window.addEventListener('dblclick', () => {
+          if (!sentLaunch) {
+            sentLaunch = true;
+            sendLauncherSignal('launch');
+          }
+          if (!sentDone) {
+            sentDone = true;
+            sendLauncherSignal('done');
+          }
+        });
+        // 允许像原生桌面客户端一样按住拖动窗口位置
+        window.addEventListener('mousedown', (e) => {
+          if (e.button === 0 && e.detail === 1) {
+            sendLauncherSignal('drag');
+          }
+        });
+      }
+
+      // 暴露调试钩子，便于开发自检
+      window.__SPLASH__ = {
+        renderAt(sec) {
+          isPlaying = false;
+          elapsed = sec;
+          render(sec);
+          updateReadout(sec);
+        },
+        setText(str) {
+          CONFIG.text = str;
+          compiledText = compileHandwriting(str);
+          render(elapsed);
+        },
+      };
+
+      requestAnimationFrame(tick);
+    })();
+  </script>
+</body>
+</html>
