@@ -46,4 +46,4 @@ jobs:
           chmod +x linux/*.sh linux/*.py
           bash -n linux/antigravity-splash-linux.sh linux/shortcut-manager-linux.sh
           python3 -m py_compile linux/antigravity_splash.py
-          timeout 25 xvfb-run -a -s "-screen 0 1280x800x24" python3 linux/antigravity_splash.py --preview
+          WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_COMPOSITING_MODE=1 timeout 25 xvfb-run -a -s "-screen 0 1280x800x24" python3 linux/antigravity_splash.py --preview

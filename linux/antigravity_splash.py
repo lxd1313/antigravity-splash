@@ -294,7 +294,7 @@ class SplashLauncherApp:
 
         ucm = WebKit2.UserContentManager()
         ucm.register_script_message_handler("splash")
-        ucm.connect("script-message-changed::splash", self._on_splash_message)
+        ucm.connect("script-message-received::splash", self._on_splash_message)
 
         self.webview = WebKit2.WebView.new_with_user_content_manager(ucm)
         settings = self.webview.get_settings()
