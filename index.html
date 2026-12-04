@@ -720,20 +720,11 @@
         const segments = []; // 每个 segment: { pts, wScale, kind: 'main'|'bridge'|'accent'|'dot', length }
         let prevExit = null;
         let prevJoinOut = false;
-        let pendingWordAccents = [];
         let pendingSpace = false;
-
-        function flushWordAccents() {
-          for (const acc of pendingWordAccents) {
-            segments.push(acc);
-          }
-          pendingWordAccents = [];
-        }
 
         for (let idx = 0; idx < clean.length; idx++) {
           const ch = clean[idx];
           if (ch === ' ') {
-            flushWordAccents();
             pendingSpace = true;
             continue;
           }
@@ -794,12 +785,12 @@
             });
           }
 
-          // 收集该字母的横杠/圆点点缀，待本词连笔写完后顺势点上（Apple Pencil 韵律感）
+          // 写完该字母主笔画后顺手点上横杠/圆点，避免整句写完后笔尖倒回跳转、破坏末笔连贯甩出
           if (g.accents) {
             for (const acc of g.accents) {
               const shifted = acc.pts.map(([x, y]) => [cursorX + x, y]);
               const poly = buildSmoothPolyline(shifted, acc.isDot ? 4 : 10).map(([x, y]) => applySlant(x, y));
-              pendingWordAccents.push({
+              segments.push({
                 pts: poly,
                 wScale: acc.wScale || 0.85,
                 kind: acc.isDot ? 'dot' : 'accent',
@@ -811,7 +802,6 @@
           prevExit = g.exit ? [cursorX + g.exit[0], g.exit[1]] : null;
           cursorX += g.w;
         }
-        flushWordAccents();
 
         // 计算全局包围盒以精确居中，并计算每段累计弧长与运笔时间权重
         let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -887,10 +877,10 @@
           // 飞白弧线与点睛横杠速度更轻快，主字母饱满有韵律
           const speedFactor =
             seg.kind === 'bridge' ? 1.55 :
-            seg.kind === 'accent' ? 1.85 :
-            seg.kind === 'dot' ? 0.55 : 1.0;
+            seg.kind === 'accent' ? 2.05 :
+            seg.kind === 'dot' ? 0.68 : 1.0;
           const pauseBefore =
-            seg.kind === 'accent' || seg.kind === 'dot' ? 0.14 : 0.0;
+            seg.kind === 'accent' || seg.kind === 'dot' ? 0.055 : 0.0;
 
           seg.tWeightStart = totalTimeWeight + pauseBefore;
           const durWeight = (seg.kind === 'dot' ? 0.16 : seg.length / speedFactor);
@@ -1273,13 +1263,18 @@
       }
 
       // =========================================================================
-      // 7. 第一幕渲染：Apple 风格连续霓虹手写体（0.35s – 6.85s）
+      // 7. 第一幕渲染：Apple 风格连续霓虹手写体（0.35s – 6.86s）
       // =========================================================================
+      const HANDWRITING_TIMING = {
+        writeStart: 0.35,
+        writeEnd: 5.65,
+        ribbonStart: 6.12,
+        holdEnd: 6.26,
+        fadeEnd: 6.86,
+      };
+
       function renderHandwritingAct(t) {
-        const writeStart = 0.35;
-        const writeEnd = 5.65;
-        const holdEnd = 6.20;
-        const fadeEnd = 6.85;
+        const { writeStart, writeEnd, ribbonStart, holdEnd, fadeEnd } = HANDWRITING_TIMING;
 
         if (t < writeStart || t > fadeEnd) return;
 
@@ -1289,9 +1284,9 @@
         const masterAlpha = fadeIn * fadeOut;
         if (masterAlpha <= 0.004) return;
 
-        // 微微柔和的呼吸缩放（定格到淡出时轻微退隐，营造纵深感）
+        // 微微柔和的呼吸缩放（在流光已离开笔尾腾空后开始退隐，营造纵深感且绝不扯断衔接）
         const retreatScale = lerp(1.0, 0.975, easeInOutCubic(invLerp(holdEnd, fadeEnd, t)));
-        const { unitScale, baseStroke, ox, oy, gradX0, gradX1 } = getHandwritingLayout(retreatScale);
+        const { unitScale, baseStroke, ox, oy, gradX0, gradX1, tailScreen } = getHandwritingLayout(retreatScale);
 
         // 计算全局书写进度（略微非线性，开头柔和舒展、中段流畅、收尾优雅缓刹）
         const rawWriteU = invLerp(writeStart, writeEnd, t);
@@ -1319,11 +1314,12 @@
           }
         }
 
-        // 写完后在末尾短暂保留并柔和消散笔尖星光
-        if (!activeTip && writeU >= 1.0 && drawList.length > 0) {
-          const lastSeg = drawList[drawList.length - 1];
-          activeTip = lastSeg.pts[lastSeg.pts.length - 1];
-          tipAlpha = 1 - easeOutCubic(invLerp(writeEnd, writeEnd + 0.48, t));
+        // 写完后笔尖星光在末笔尾端柔和呼吸凝聚，并在 ribbonStart 瞬间原位无缝交棒给引渡流光（零熄灭断层）
+        if (!activeTip && writeU >= 1.0 && t < ribbonStart) {
+          activeTip = tailScreen;
+          const settleU = invLerp(writeEnd, ribbonStart, t);
+          // 柔和呼吸微暗到 0.58，临近起飞再轻柔蓄力提亮到 0.92，丝滑接管
+          tipAlpha = 0.72 - 0.16 * Math.sin(settleU * Math.PI) + 0.20 * smoothstep(invLerp(0.62, 1.0, settleU));
         }
 
         if (drawList.length === 0) return;
@@ -1383,91 +1379,109 @@
       }
 
       // =========================================================================
-      // 8. 幕间流光引渡弧（6.22s – 6.88s，从手写最后一笔真实笔尾顺势甩向 A 字拱峰）
+      // 8. 一笔贯通几何构造：从手写末笔顺势扬起大拱弧 -> C1 切线零折角切入 A 字左肩 -> 绕画整圈
       // =========================================================================
-      function renderTransitionRibbon(t) {
-        const start = 6.22;
-        const end = 6.88;
-        if (t < start || t > end) return;
+      // 在 LOGO_GEO 顶峰微偏左肩处切入（切线约向左下 24°），既保持宏大流星圆拱又与左翼曲率天然融为一体
+      const LOGO_ENTRY_IDX = 8;
 
-        const u = invLerp(start, end, t);
-        const { cx, cy, baseRadius: logoRadius } = getLogoAnchor();
-        // 精准落到官方 Antigravity 图标的拱峰起点
-        const topPt = [
-          cx + LOGO_GEO.pts[0][0] * logoRadius,
-          cy + LOGO_GEO.pts[0][1] * logoRadius,
+      function buildSmoothTransitionArc(startPt, rawDir, targetPt, targetTan, logoRadius) {
+        // 规范起点切线：保持末笔真实向右上出锋，仅对极端朝下/朝左字形兜底
+        let dx = rawDir[0];
+        let dy = rawDir[1];
+        if (dx < 0.25) dx = 0.78;
+        if (dy > -0.15) dy = -0.52;
+        const dLen = Math.max(Math.hypot(dx, dy), 1e-4);
+        const tx = dx / dLen;
+        const ty = dy / dLen;
+
+        // 右侧大半径舒展回环切点 M：避免发卡急折，且在宽屏/短文案下均稳稳留在画布安全区内
+        const spanX = Math.max(startPt[0] - targetPt[0], logoRadius * 0.9);
+        const bulgeX = clamp(spanX * 0.135, 24, viewW * 0.052);
+        const mx = clamp(
+          Math.max(startPt[0] + bulgeX, targetPt[0] + logoRadius * 1.15),
+          targetPt[0] + 64,
+          viewW - Math.max(26, viewW * 0.03)
+        );
+        const my = clamp(
+          targetPt[1] + Math.min(34, Math.max(18, (startPt[1] - targetPt[1]) * 0.28)),
+          Math.max(36, viewH * 0.08),
+          startPt[1] - Math.max(24, viewH * 0.045)
+        );
+
+        // M 点切线指向左上方 ~118°（(-0.47, -0.883)），前后两段转角匀称分配、曲率圆润无死弯
+        const tmx = -0.47;
+        const tmy = -0.8827;
+
+        const d1 = Math.max(Math.hypot(mx - startPt[0], my - startPt[1]), 1e-4);
+        const c1a = [startPt[0] + tx * d1 * 0.44, startPt[1] + ty * d1 * 0.44];
+        const c1b = [mx - tmx * d1 * 0.42, my - tmy * d1 * 0.42];
+
+        const d2 = Math.max(Math.hypot(targetPt[0] - mx, targetPt[1] - my), 1e-4);
+        const c2a = [
+          mx + tmx * d2 * 0.33,
+          Math.max(Math.max(20, viewH * 0.04), my + tmy * d2 * 0.33),
+        ];
+        const c2b = [
+          targetPt[0] - targetTan[0] * d2 * 0.38,
+          Math.max(Math.max(20, viewH * 0.04), targetPt[1] - targetTan[1] * d2 * 0.38),
         ];
 
-        // 动态读取第一幕手写文案最后主笔画的真实出锋终点与切线方向，自定义任何文案也能严丝合缝
-        const retreatAtStart = lerp(1.0, 0.975, easeInOutCubic(invLerp(6.20, 6.85, start)));
-        const hw = getHandwritingLayout(retreatAtStart);
-        const startPt = hw.tailScreen;
-        const dir = hw.tailDir;
-
-        // 顺着末笔切线舒展甩出，再优雅上扬弧旋汇入 A 字顶峰
-        const sweepDist = clamp(Math.hypot(topPt[0] - startPt[0], topPt[1] - startPt[1]) * 0.28, 36, viewW * 0.14);
-        const p1 = [
-          startPt[0] + dir[0] * sweepDist,
-          Math.min(startPt[1] + dir[1] * sweepDist, startPt[1] - viewH * 0.03),
-        ];
-        const apexY = Math.min(topPt[1] - viewH * 0.075, p1[1] - viewH * 0.05);
-        const p2 = [
-          lerp(p1[0], topPt[0], 0.56),
-          apexY,
-        ];
-
-        const ctrl = [startPt, p1, p2, topPt];
-        const poly = buildSmoothPolyline(ctrl, 26);
-        const cum = [0];
-        for (let i = 1; i < poly.length; i++) {
-          cum.push(cum[i - 1] + Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]));
+        const pts = [];
+        const n1 = 44;
+        for (let i = 0; i < n1; i++) {
+          pts.push(evalCubicBezier(startPt, c1a, c1b, [mx, my], i / n1));
         }
-        const total = Math.max(cum[cum.length - 1], 1e-4);
-
-        // 彗星式拖尾流光：头部先到达图标顶点，尾部迅速收敛消隐
-        const headP = easeInOutCubic(invLerp(0.0, 0.86, u));
-        const tailP = easeInCubic(invLerp(0.16, 1.0, u));
-        if (headP <= tailP) return;
-
-        const sub = [];
-        for (let i = 0; i < poly.length; i++) {
-          const frac = cum[i] / total;
-          if (frac >= tailP && frac <= headP) sub.push(poly[i]);
+        const n2 = 72;
+        for (let i = 0; i <= n2; i++) {
+          pts.push(evalCubicBezier([mx, my], c2a, c2b, targetPt, i / n2));
         }
-        if (sub.length < 2) return;
+        return pts;
+      }
 
-        const alpha = smoothstep(invLerp(0, 0.18, u)) * (1 - smoothstep(invLerp(0.75, 1, u)));
-        const theme = ICON_THEMES[CONFIG.iconTheme];
-        const headPt = sub[sub.length - 1];
-        const tailPt = sub[0];
+      function computePolylineCum(pts) {
+        const cum = new Array(pts.length);
+        cum[0] = 0;
+        for (let i = 1; i < pts.length; i++) {
+          cum[i] = cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+        }
+        return cum;
+      }
 
-        // 起点颜色承接手写尾端的柔和薄荷青，渐过渡至第二幕主色调与白炽笔尖
-        const tailColorRgb = samplePalette(TEXT_GRADIENT, 0.92);
-        ctx.save();
-        ctx.lineCap = 'round';
-        ctx.globalCompositeOperation = 'lighter';
-        const grad = ctx.createLinearGradient(tailPt[0], tailPt[1], headPt[0], headPt[1]);
-        grad.addColorStop(0.0, rgbStr(tailColorRgb, 0));
-        grad.addColorStop(0.45, rgbStr(tailColorRgb, 0.58 * alpha));
-        grad.addColorStop(0.76, rgbStr(theme.traceStops[0].rgb, 0.78 * alpha));
-        grad.addColorStop(1.0, `rgba(255, 255, 255, ${0.95 * alpha})`);
+      // 沿连续折线精确截取弧长区间 [startDist, endDist]
+      function slicePolylineRange(pts, cum, startDist, endDist) {
+        const total = cum[cum.length - 1];
+        const s0 = clamp(startDist, 0, total);
+        const s1 = clamp(endDist, 0, total);
+        if (s1 <= s0 + 1e-4 || pts.length < 2) return [];
 
-        const ribbonScale = clamp(logoRadius / 130, 0.65, 1.45);
-        ctx.strokeStyle = grad;
-        ctx.lineWidth = 3.2 * ribbonScale;
-        ctx.shadowColor = rgbStr(theme.traceStops[0].rgb, 0.85);
-        ctx.shadowBlur = 16 * ribbonScale;
-        ctx.beginPath();
-        ctx.moveTo(sub[0][0], sub[0][1]);
-        for (let i = 1; i < sub.length; i++) ctx.lineTo(sub[i][0], sub[i][1]);
-        ctx.stroke();
-        ctx.restore();
+        const sampleAt = (dist) => {
+          if (dist <= 0) return pts[0];
+          if (dist >= total) return pts[pts.length - 1];
+          // 二分查找所在小段
+          let lo = 0;
+          let hi = cum.length - 1;
+          while (lo + 1 < hi) {
+            const mid = (lo + hi) >> 1;
+            if (cum[mid] <= dist) lo = mid;
+            else hi = mid;
+          }
+          const segLen = Math.max(cum[hi] - cum[lo], 1e-6);
+          const f = (dist - cum[lo]) / segLen;
+          return [lerp(pts[lo][0], pts[hi][0], f), lerp(pts[lo][1], pts[hi][1], f)];
+        };
 
-        drawSparkTip(headPt[0], headPt[1], 5.5 * ribbonScale, alpha, theme.traceStops[0].rgb);
+        const out = [sampleAt(s0)];
+        for (let i = 1; i < pts.length - 1; i++) {
+          if (cum[i] > s0 && cum[i] < s1) {
+            out.push(pts[i]);
+          }
+        }
+        out.push(sampleAt(s1));
+        return out;
       }
 
       // =========================================================================
-      // 9. 第二幕渲染：官方 Antigravity 图标流光勾勒 + 零交叉同心展开 + 穿屏放大（6.72s – 11.20s）
+      // 9. 第二幕渲染：一笔贯通引渡 + 官方 Antigravity 轮廓勾勒 + 零交叉同心展开 + 穿屏放大（6.12s – 11.20s）
       // =========================================================================
       function strokeClosedPolyline(pts) {
         ctx.beginPath();
@@ -1480,13 +1494,13 @@
       }
 
       function renderAntigravityAct(t) {
-        const traceStart = 6.72;
+        const strokeStart = HANDWRITING_TIMING.ribbonStart; // 6.12s，紧接末笔原位起飞
         const traceEnd = 7.78;
-        const burstStart = 7.76;
+        const burstStart = 7.78; // 严格在轮廓完美闭合瞬间绽放五层虹彩
         const flyStartBase = 9.02;
         const fadeEnd = CONFIG.totalDuration;
 
-        if (t < traceStart || t > fadeEnd) return;
+        if (t < strokeStart || t > fadeEnd) return;
 
         const { cx, cy: baseAnchorCy, baseRadius } = getLogoAnchor();
         // 穿屏阶段将视觉缩放重心柔和滑回画面正心，令五层框四边匀称对称越出视野
@@ -1495,16 +1509,14 @@
         const theme = ICON_THEMES[CONFIG.iconTheme];
 
         // ---------------------------------------------------------------------
-        // 阶段 A：单条流光一笔勾勒官方 Antigravity 精确轮廓（6.72s – 7.98s）
+        // 阶段 A：一笔贯通流光（6.12s – 7.78s，从手写末笔无缝划过彩虹大拱并一气呵成勾勒完整 A 字）
         // ---------------------------------------------------------------------
-        if (t <= traceEnd + 0.28) {
-          const rawU = invLerp(traceStart, traceEnd, t);
-          // 起笔舒展，临近闭合略微提速聚集能量（Anticipation & Commitment）
-          const traceP = easeInOutCubic(rawU);
+        if (t <= traceEnd + 0.24) {
+          const rawU = invLerp(strokeStart, traceEnd, t);
+          // 整条轨迹使用单一 C∞ 光滑速度曲线：起笔温柔加速 -> 切入 A 字左肩时处于峰值巡航无顿挫 -> 优雅闭合
+          const flowU = smoothstep(rawU);
           // 闭合瞬间无缝交棒给 5 层霓虹绽放
-          const handoffAlpha = 1 - smoothstep(invLerp(traceEnd, traceEnd + 0.24, t));
-          const enterAlpha = smoothstep(invLerp(traceStart, traceStart + 0.10, t));
-          const alpha = enterAlpha * handoffAlpha;
+          const handoffAlpha = 1 - smoothstep(invLerp(traceEnd, traceEnd + 0.22, t));
 
           // 闭合前 120ms 轻微蓄力微缩（0.968），增加绽放时的冲击力
           const anticipateScale =
@@ -1512,72 +1524,182 @@
               ? lerp(1.0, 0.968, smoothstep(invLerp(traceEnd - 0.12, traceEnd, t)))
               : 1.0;
 
-          const pts = getLogoLayerPoints(cx, baseAnchorCy, baseRadius, anticipateScale, 0, 0);
-          // 构建闭合路径累计弧长
-          const totalLen = LOGO_GEO.totalLength;
-          const targetLen = totalLen * traceP;
+          const baseLogoPts = getLogoLayerPoints(cx, baseAnchorCy, baseRadius, anticipateScale, 0, 0);
+          const nLogo = baseLogoPts.length;
+          const entryIdx = LOGO_ENTRY_IDX % nLogo;
 
-          const sub = [pts[0]];
-          let tip = pts[0];
-          const n = pts.length;
-          for (let i = 1; i <= n; i++) {
-            const pCur = pts[i % n];
-            const pPrev = pts[i - 1];
-            if (LOGO_GEO.cum[i] <= targetLen) {
-              sub.push(pCur);
-              tip = pCur;
-            } else {
-              const segLen = Math.max(LOGO_GEO.cum[i] - LOGO_GEO.cum[i - 1], 1e-6);
-              const f = clamp((targetLen - LOGO_GEO.cum[i - 1]) / segLen, 0, 1);
-              tip = [lerp(pPrev[0], pCur[0], f), lerp(pPrev[1], pCur[1], f)];
-              sub.push(tip);
-              break;
-            }
+          // 按切入点重排 A 字闭合环（首尾均落在 entryIdx，确保 360° 完整无缺口）
+          const ringPts = new Array(nLogo + 1);
+          for (let i = 0; i <= nLogo; i++) {
+            ringPts[i] = baseLogoPts[(entryIdx + i) % nLogo];
+          }
+          const entryPt = ringPts[0];
+          const prevEntry = baseLogoPts[(entryIdx - 1 + nLogo) % nLogo];
+          const nextEntry = baseLogoPts[(entryIdx + 1) % nLogo];
+          const eDx = nextEntry[0] - prevEntry[0];
+          const eDy = nextEntry[1] - prevEntry[1];
+          const eLen = Math.max(Math.hypot(eDx, eDy), 1e-4);
+          const entryTan = [eDx / eLen, eDy / eLen];
+
+          // 起点严格贴合文字 1.0 原比例末笔（文字在 6.26s 拖尾腾空后才退隐微缩，绝不错位）
+          const hw = getHandwritingLayout(1.0);
+          const arcPts = buildSmoothTransitionArc(hw.tailScreen, hw.tailDir, entryPt, entryTan, baseRadius);
+
+          // 合并成唯一连续折线：引渡大拱弧 + 完整 A 字闭合环
+          const combinedPts = arcPts.slice(0, -1).concat(ringPts);
+          const combinedCum = computePolylineCum(combinedPts);
+          const arcLen = combinedCum[arcPts.length - 1];
+          const totalLen = combinedCum[combinedCum.length - 1];
+
+          const headDist = totalLen * flowU;
+          // 拖尾逻辑：前段粘连末笔顺势抽出，中段腾空优雅收卷，在绕至 A 字底部时彻底钻入左肩消隐
+          const tailRetractU = smoothstep(invLerp(0.15, 0.68, rawU));
+          const tailDist = arcLen * tailRetractU;
+
+          const logoStrokeW = clamp(baseRadius * 0.036, 3.6, 6.2);
+          const startStrokeW = clamp(hw.baseStroke * 0.88, 2.8, logoStrokeW);
+          const strokeW = lerp(startStrokeW, logoStrokeW, smoothstep(invLerp(0.0, 0.42, rawU)));
+
+          // 统一对角线渐变（承接末笔薄荷青 -> 主题主色霓虹）
+          const logoGrad = ctx.createLinearGradient(
+            cx - baseRadius, baseAnchorCy - baseRadius,
+            cx + baseRadius, baseAnchorCy + baseRadius
+          );
+          for (const s of theme.traceStops) {
+            logoGrad.addColorStop(s.pos, rgbStr(s.rgb, 1));
           }
 
-          if (sub.length >= 2 && alpha > 0.005) {
-            const strokeW = clamp(baseRadius * 0.036, 3.6, 6.2);
-            // 沿对角线铺设流光渐变
-            const grad = ctx.createLinearGradient(
-              cx - baseRadius, baseAnchorCy - baseRadius,
-              cx + baseRadius, baseAnchorCy + baseRadius
-            );
-            for (const s of theme.traceStops) {
-              grad.addColorStop(s.pos, rgbStr(s.rgb, 1));
+          const tailColorRgb = samplePalette(TEXT_GRADIENT, 0.94);
+
+          if (t >= traceEnd) {
+            // 已完全闭合：用 closePath 绘制完美闭合环并丝滑交棒给 5 层同心绽放
+            if (handoffAlpha > 0.005) {
+              ctx.save();
+              ctx.lineCap = 'round';
+              ctx.lineJoin = 'round';
+
+              ctx.globalAlpha = 0.34 * handoffAlpha;
+              ctx.strokeStyle = logoGrad;
+              ctx.lineWidth = logoStrokeW * 2.6;
+              ctx.shadowColor = rgbStr(theme.traceStops[0].rgb, 0.9);
+              ctx.shadowBlur = logoStrokeW * 5.2;
+              strokeClosedPolyline(baseLogoPts);
+
+              ctx.globalAlpha = 0.96 * handoffAlpha;
+              ctx.lineWidth = logoStrokeW;
+              ctx.shadowBlur = logoStrokeW * 1.8;
+              strokeClosedPolyline(baseLogoPts);
+
+              ctx.globalAlpha = 0.85 * handoffAlpha;
+              ctx.strokeStyle = '#FFFFFF';
+              ctx.lineWidth = logoStrokeW * 0.36;
+              ctx.shadowBlur = 0;
+              strokeClosedPolyline(baseLogoPts);
+              ctx.restore();
+
+              const sparkFade = 1 - smoothstep(invLerp(traceEnd, traceEnd + 0.14, t));
+              if (sparkFade > 0.01) {
+                drawSparkTip(entryPt[0], entryPt[1], logoStrokeW * 1.4, sparkFade, theme.traceStops[0].rgb);
+              }
             }
+          } else if (headDist > tailDist + 1.0 && handoffAlpha > 0.005) {
+            // 1) 若引渡弧段仍有可见部分，以渐变淡尾 + 同款三层发光管绘制（与后续 A 字段 100% 同材质无缝衔接）
+            const arcHead = Math.min(headDist, arcLen);
+            const arcSub = arcHead > tailDist + 0.5
+              ? slicePolylineRange(combinedPts, combinedCum, tailDist, arcHead)
+              : [];
+
+            // 2) 若头部已进入 A 字轮廓段，以满亮度三层发光管连续绘制
+            const logoSub = headDist > arcLen + 0.5
+              ? slicePolylineRange(combinedPts, combinedCum, arcLen, headDist)
+              : [];
+
+            const drawRibbonPath = (pts) => {
+              ctx.beginPath();
+              ctx.moveTo(pts[0][0], pts[0][1]);
+              for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+              ctx.stroke();
+            };
 
             ctx.save();
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
 
-            // 广域氛围光
-            ctx.globalAlpha = 0.34 * alpha;
-            ctx.strokeStyle = grad;
-            ctx.lineWidth = strokeW * 2.6;
-            ctx.shadowColor = rgbStr(theme.traceStops[0].rgb, 0.9);
-            ctx.shadowBlur = strokeW * 5.2;
-            ctx.beginPath();
-            ctx.moveTo(sub[0][0], sub[0][1]);
-            for (let i = 1; i < sub.length; i++) ctx.lineTo(sub[i][0], sub[i][1]);
-            ctx.stroke();
+            if (arcSub.length >= 2) {
+              const pTail = arcSub[0];
+              const pHead = arcSub[arcSub.length - 1];
+              // 当拖尾尚未离开 y 尾端时保持自然承接亮度；腾空收卷后渐隐成柔美彗星尾
+              const tailEndAlpha = lerp(0.55, 0.0, smoothstep(invLerp(0.08, 0.24, rawU)));
+              // 拖尾即将完全钻进 A 字左肩时整体柔和淡出
+              const arcFadeOut = 1 - smoothstep(invLerp(0.58, 0.68, rawU));
+              const arcAlpha = handoffAlpha * arcFadeOut;
 
-            // 霓虹主体
-            ctx.globalAlpha = 0.96 * alpha;
-            ctx.lineWidth = strokeW;
-            ctx.shadowBlur = strokeW * 1.8;
-            ctx.stroke();
+              if (arcAlpha > 0.005) {
+                const arcGrad = ctx.createLinearGradient(pTail[0], pTail[1], pHead[0], pHead[1]);
+                arcGrad.addColorStop(0.0, rgbStr(tailColorRgb, tailEndAlpha));
+                arcGrad.addColorStop(0.38, rgbStr(tailColorRgb, 0.78));
+                arcGrad.addColorStop(0.78, rgbStr(theme.traceStops[0].rgb, 0.96));
+                arcGrad.addColorStop(1.0, rgbStr(theme.traceStops[0].rgb, 1.0));
 
-            // 炽亮白芯
-            ctx.globalAlpha = 0.85 * alpha;
-            ctx.strokeStyle = '#FFFFFF';
-            ctx.lineWidth = strokeW * 0.36;
-            ctx.shadowBlur = 0;
-            ctx.stroke();
+                const coreGrad = ctx.createLinearGradient(pTail[0], pTail[1], pHead[0], pHead[1]);
+                coreGrad.addColorStop(0.0, `rgba(255, 255, 255, ${tailEndAlpha * 0.75})`);
+                coreGrad.addColorStop(0.42, 'rgba(255, 255, 255, 0.72)');
+                coreGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.92)');
+
+                // 广域氛围光
+                ctx.globalAlpha = 0.34 * arcAlpha;
+                ctx.strokeStyle = arcGrad;
+                ctx.lineWidth = strokeW * 2.5;
+                ctx.shadowColor = rgbStr(theme.traceStops[0].rgb, 0.88);
+                ctx.shadowBlur = strokeW * 4.8;
+                drawRibbonPath(arcSub);
+
+                // 霓虹主体
+                ctx.globalAlpha = 0.96 * arcAlpha;
+                ctx.lineWidth = strokeW;
+                ctx.shadowBlur = strokeW * 1.8;
+                drawRibbonPath(arcSub);
+
+                // 炽亮白芯
+                ctx.globalAlpha = 0.85 * arcAlpha;
+                ctx.strokeStyle = coreGrad;
+                ctx.lineWidth = strokeW * 0.36;
+                ctx.shadowBlur = 0;
+                drawRibbonPath(arcSub);
+              }
+            }
+
+            if (logoSub.length >= 2) {
+              // 广域氛围光
+              ctx.globalAlpha = 0.34 * handoffAlpha;
+              ctx.strokeStyle = logoGrad;
+              ctx.lineWidth = logoStrokeW * 2.6;
+              ctx.shadowColor = rgbStr(theme.traceStops[0].rgb, 0.9);
+              ctx.shadowBlur = logoStrokeW * 5.2;
+              drawRibbonPath(logoSub);
+
+              // 霓虹主体
+              ctx.globalAlpha = 0.96 * handoffAlpha;
+              ctx.lineWidth = logoStrokeW;
+              ctx.shadowBlur = logoStrokeW * 1.8;
+              drawRibbonPath(logoSub);
+
+              // 炽亮白芯
+              ctx.globalAlpha = 0.85 * handoffAlpha;
+              ctx.strokeStyle = '#FFFFFF';
+              ctx.lineWidth = logoStrokeW * 0.36;
+              ctx.shadowBlur = 0;
+              drawRibbonPath(logoSub);
+            }
             ctx.restore();
 
-            // 随动笔尖星芒
-            const tipRgb = samplePalette(theme.traceStops, traceP);
-            drawSparkTip(tip[0], tip[1], strokeW * 1.45, alpha, tipRgb);
+            // 全程唯一的随动发光笔尖星芒（绝无双光点重影、绝无交接闪烁）
+            const tipPt = logoSub.length >= 2 ? logoSub[logoSub.length - 1] : arcSub[arcSub.length - 1];
+            const logoProgress = clamp((headDist - arcLen) / Math.max(totalLen - arcLen, 1), 0, 1);
+            const tipRgb = headDist <= arcLen
+              ? samplePalette(TEXT_GRADIENT, lerp(0.95, 0.04, clamp(headDist / Math.max(arcLen, 1), 0, 1)))
+              : samplePalette(theme.traceStops, logoProgress);
+            drawSparkTip(tipPt[0], tipPt[1], strokeW * 1.45, handoffAlpha, tipRgb);
           }
         }
 
@@ -1726,10 +1848,7 @@
         // 第一幕：Apple 风格一笔画霓虹手写
         renderHandwritingAct(t);
 
-        // 幕间流光引渡
-        renderTransitionRibbon(t);
-
-        // 第二幕：官方 Antigravity 图标流光勾勒 + 四色多层同心扩散
+        // 第二幕：一笔贯通流光引渡 + 官方 Antigravity 图标勾勒 + 多层同心扩散与穿屏
         renderAntigravityAct(t);
 
         ctx.restore();
